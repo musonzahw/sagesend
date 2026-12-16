@@ -254,19 +254,15 @@ function detectSystemHotspotInterface(): { ip: string; interfaceName: string; de
   const nets = os.networkInterfaces();
   for (const name of Object.keys(nets)) {
     const lower = name.toLowerCase();
-    const isTetherName =
-      lower.includes('ap') ||
-      lower.includes('swlan') ||
-      lower.includes('bridge') ||
-      lower.includes('rndis') ||
-      lower.includes('tether');
+    const isTetherName = /(^|[\s_*])(ap\d*|softap|swlan\d*|rndis\d*|tether|bridge\d*)([\s_*]|$)/.test(lower);
     for (const net of nets[name] || []) {
       if (net.family !== 'IPv4' || net.internal) continue;
-      const isHotspotSubnet =
-        net.address.startsWith('192.168.43.') ||
-        net.address.startsWith('172.20.10.') ||
-        net.address.startsWith('192.168.137.');
-      if (isTetherName || isHotspotSubnet) {
+      const isHotspotGateway =
+        net.address === '192.168.43.1' ||
+        net.address === '172.20.10.1' ||
+        net.address === '192.168.137.1';
+
+      if (isTetherName || isHotspotGateway) {
         const defaultPort = net.address.startsWith('172.20.10.')
           ? 2006
           : net.address.startsWith('192.168.137.')
@@ -618,6 +614,19 @@ async function startServer() {
       if (session.sha256Expected && session.sha256Expected !== session.sha256Actual) {
         res.status(422).json({ error: 'SHA-256 checksum mismatch' });
         return;
+      }
+
+      if (session.targetPeerId) {
+        sendToPeer(session.targetPeerId, {
+          type: 'transfer:stored',
+          transferId: session.fileId,
+          fromPeerId: session.senderPeerId,
+          fromPeerName: session.senderName,
+          fileName: session.fileName,
+          fileSize: session.fileSize,
+          downloadPath: `/d/${session.token}/${encodeURIComponent(session.safeName)}`,
+          expiresAt: session.expiresAt,
+        });
       }
 
       res.json({

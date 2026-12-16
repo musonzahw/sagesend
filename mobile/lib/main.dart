@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'models/transfer_models.dart';
 import 'screens/clipboard_beam_screen.dart';
 import 'screens/history_screen.dart';
@@ -72,19 +73,15 @@ class _SageSendAppState extends State<SageSendApp> {
       pairCode: _pairCode,
       ssid: 'SageSend-${1000 + rng.nextInt(8999)}',
       password: 'sage${100000 + rng.nextInt(899999)}',
+      hostIp: _client.coordinatorHostAddress,
     );
-    _connectSignaling();
-    _client.fetchHotspots().then((list) {
-      if (mounted && list.isNotEmpty) {
-        setState(() => _sharedHotspots = list);
-      }
-    });
+    _initializeCoordinator();
     _systemHotspotSub = MobileHotspotService.watchSystemHotspot(
       fallbackSsid: _myHotspot.ssid,
     ).listen((status) {
       if (!mounted) return;
       final resolvedSsid = status.ssid ?? _myHotspot.ssid;
-      final resolvedHost = status.ip != null ? '${status.ip}:${status.defaultPort}' : _myHotspot.hostIp;
+      final resolvedHost = _client.coordinatorHostAddress;
       setState(() {
         _myHotspot = CustomHotspotConfig(
           ownerPeerId: _deviceId,
@@ -116,6 +113,33 @@ class _SageSendAppState extends State<SageSendApp> {
         source: 'system-settings',
       );
     });
+  }
+
+  Future<void> _initializeCoordinator() async {
+    final preferences = await SharedPreferences.getInstance();
+    final savedUrl = preferences.getString('sagesend_coordinator_url');
+    if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+      _client.updateCoordinatorUrl(savedUrl);
+      _myHotspot = CustomHotspotConfig(
+        ownerPeerId: _deviceId,
+        ownerName: _deviceName,
+        pairCode: _pairCode,
+        ssid: _myHotspot.ssid,
+        password: _myHotspot.password,
+        security: _myHotspot.security,
+        hidden: _myHotspot.hidden,
+        band: _myHotspot.band,
+        hostIp: _client.coordinatorHostAddress,
+        sendingProfile: _myHotspot.sendingProfile,
+        phoneHotspotActive: _myHotspot.phoneHotspotActive,
+      );
+    }
+
+    _connectSignaling();
+    final hotspots = await _client.fetchHotspots();
+    if (mounted && hotspots.isNotEmpty) {
+      setState(() => _sharedHotspots = hotspots);
+    }
   }
 
   String _detectPlatform() {
@@ -262,6 +286,24 @@ class _SageSendAppState extends State<SageSendApp> {
         onSelectTarget: (peerId) => setState(() => _selectedTargetIds = [peerId]),
         onUpdateCoordinatorUrl: (url) {
           _client.updateCoordinatorUrl(url);
+          SharedPreferences.getInstance().then((preferences) {
+            preferences.setString('sagesend_coordinator_url', _client.coordinatorBaseUrl);
+          });
+          setState(() {
+            _myHotspot = CustomHotspotConfig(
+              ownerPeerId: _deviceId,
+              ownerName: _deviceName,
+              pairCode: _pairCode,
+              ssid: _myHotspot.ssid,
+              password: _myHotspot.password,
+              security: _myHotspot.security,
+              hidden: _myHotspot.hidden,
+              band: _myHotspot.band,
+              hostIp: _client.coordinatorHostAddress,
+              sendingProfile: _myHotspot.sendingProfile,
+              phoneHotspotActive: _myHotspot.phoneHotspotActive,
+            );
+          });
           _connectSignaling();
           _client.fetchHotspots().then((list) {
             if (mounted) {
@@ -285,6 +327,7 @@ class _SageSendAppState extends State<SageSendApp> {
         localDeviceId: _deviceId,
         localDeviceName: _deviceName,
         localPairCode: _pairCode,
+        coordinatorHostAddress: _client.coordinatorHostAddress,
         activeTransport: _transport,
         myHotspot: _myHotspot,
         sharedHotspots: _sharedHotspots,
@@ -371,6 +414,7 @@ class _SageSendAppState extends State<SageSendApp> {
               RadarHomeScreen(
                 client: _client,
                 localDeviceId: _deviceId,
+                localDeviceName: _deviceName,
                 localPairCode: _pairCode,
                 peers: _peers,
                 selectedTargetIds: _selectedTargetIds,

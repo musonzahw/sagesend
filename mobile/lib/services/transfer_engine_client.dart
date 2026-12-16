@@ -17,6 +17,12 @@ class TransferEngineClient {
   final String laravelBaseUrl;
   WebSocketChannel? _channel;
 
+  String get coordinatorHostAddress {
+    final uri = Uri.parse(coordinatorBaseUrl);
+    final port = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.host}$port';
+  }
+
   void updateCoordinatorUrl(String url) {
     var trimmed = url.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) return;
@@ -144,7 +150,8 @@ class TransferEngineClient {
   Future<void> clearHotspot(String ownerPeerId) async {
     _channel?.sink.add(jsonEncode({'type': 'hotspot:clear'}));
     try {
-      await http.delete(Uri.parse('$coordinatorBaseUrl/api/hotspot/$ownerPeerId'));
+      await http
+          .delete(Uri.parse('$coordinatorBaseUrl/api/hotspot/$ownerPeerId'));
     } catch (_) {
       // Ignore transient network errors
     }
@@ -157,7 +164,8 @@ class TransferEngineClient {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final list = data['hotspots'] as List? ?? [];
       return list
-          .map((item) => CustomHotspotConfig.fromJson(item as Map<String, dynamic>))
+          .map((item) =>
+              CustomHotspotConfig.fromJson(item as Map<String, dynamic>))
           .toList();
     } catch (_) {
       return [];
@@ -205,6 +213,8 @@ class TransferEngineClient {
   Stream<TransferTask> streamLargeFile({
     required File file,
     required TransportMode mode,
+    String senderPeerId = 'local',
+    String senderName = 'Local Device',
     String? targetPeerId,
     String targetPeerName = 'Local HTTP Vault',
     String? pin,
@@ -225,6 +235,8 @@ class TransferEngineClient {
         'fileSize': fileSize,
         'totalChunks': totalChunks,
         'mode': mode.wireId,
+        'senderPeerId': senderPeerId,
+        'senderName': senderName,
         'targetPeerId': targetPeerId,
         'pin': pin,
         'maxDownloads': maxDownloads,
@@ -285,7 +297,8 @@ class TransferEngineClient {
         fileName: fileName,
         totalBytes: fileSize,
         transferredBytes: fileSize,
-        speedMbps: (fileSize / (1024 * 1024)) / (sw.elapsedMilliseconds / 1000).clamp(0.05, 1e9),
+        speedMbps: (fileSize / (1024 * 1024)) /
+            (sw.elapsedMilliseconds / 1000).clamp(0.05, 1e9),
         status: 'completed',
         mode: mode,
         peerId: targetPeerId,

@@ -74,20 +74,18 @@ class MainActivity : FlutterActivity() {
             while (interfaces != null && interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 val lower = iface.name.lowercase()
-                val isTetherIface = lower.contains("ap") ||
-                    lower.contains("swlan") ||
-                    lower.contains("rndis") ||
-                    lower.contains("tether") ||
-                    lower.contains("bridge")
+                val isTetherIface = lower.matches(
+                    Regex("^(ap\\d*|softap\\d*|swlan\\d*|rndis\\d*|tether\\d*|bridge\\d*)$")
+                )
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
-                        val isHotspotSubnet = ip.startsWith("192.168.43.") ||
-                            ip.startsWith("172.20.10.") ||
-                            ip.startsWith("192.168.137.")
-                        if (isTetherIface || isHotspotSubnet) {
+                        val isHotspotGateway = ip == "192.168.43.1" ||
+                            ip == "172.20.10.1" ||
+                            ip == "192.168.137.1"
+                        if (isTetherIface || isHotspotGateway) {
                             detectedIp = ip
                             detectedIface = iface.name
                             apActive = true

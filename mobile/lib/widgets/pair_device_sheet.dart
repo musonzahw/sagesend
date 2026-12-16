@@ -37,6 +37,7 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
   final _hotspotSsidCtrl = TextEditingController(text: 'SageSend-Direct');
   final _hotspotPassCtrl = TextEditingController();
   late final TextEditingController _serverCtrl;
+  late String _connectedServerUrl;
   PairingMode _mode = PairingMode.qrCode;
   bool _bleScanning = false;
 
@@ -44,6 +45,11 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
   void initState() {
     super.initState();
     _serverCtrl = TextEditingController(text: widget.pairBaseUrl);
+    _connectedServerUrl = widget.pairBaseUrl;
+    final serverUri = Uri.tryParse(widget.pairBaseUrl);
+    _hotspotCtrl.text = serverUri != null && serverUri.hasAuthority
+        ? serverUri.authority
+        : '127.0.0.1:3000';
   }
 
   @override
@@ -64,9 +70,10 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
     final theme = Theme.of(context);
     final formatted = '${widget.localPairCode.substring(0, 3)} ${widget.localPairCode.substring(3)}';
     final hotspotHost = _hotspotCtrl.text.trim().isEmpty ? '192.168.43.1:2001' : _hotspotCtrl.text.trim();
+    final serverUrl = _connectedServerUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final pairUrl = _mode == PairingMode.hotspotLan
         ? 'http://$hotspotHost?pair=${widget.localPairCode}'
-        : '${widget.pairBaseUrl}?pair=${widget.localPairCode}';
+        : '$serverUrl?pair=${widget.localPairCode}';
     final ssid = _hotspotSsidCtrl.text.trim().isEmpty ? 'SageSend-Direct' : _hotspotSsidCtrl.text.trim();
     final pass = _hotspotPassCtrl.text.trim();
     final wifiQrPayload = pass.isEmpty
@@ -420,10 +427,26 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
                 ),
                 const SizedBox(width: 10),
                 OutlinedButton(
-                  onPressed: () => widget.onUpdateCoordinatorUrl(_serverCtrl.text),
+                  onPressed: () {
+                    final entered = _serverCtrl.text.trim();
+                    setState(() {
+                      _connectedServerUrl =
+                          entered.startsWith('http://') || entered.startsWith('https://')
+                              ? entered
+                              : 'http://$entered';
+                    });
+                    widget.onUpdateCoordinatorUrl(entered);
+                  },
                   child: const Text('Connect'),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'For phone-to-PC transfers and hotspot pings, connect to the desktop LAN address shown in its Pair Devices window. Do not use 127.0.0.1 on a physical phone.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withAlpha(178),
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(

@@ -1,29 +1,12 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
-const net = require('node:net');
 const path = require('node:path');
 
 const STARTUP_TIMEOUT_MS = 30000;
+const BACKEND_PORT = 3000;
 const TITLE_BAR_HEIGHT = 36;
 let mainWindow;
 
 Menu.setApplicationMenu(null);
-
-function findAvailablePort() {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close((error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(port);
-      });
-    });
-  });
-}
 
 async function waitForBackend(url) {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
@@ -138,12 +121,22 @@ async function startDesktopApp() {
   process.env.NODE_ENV = 'production';
   process.chdir(app.getAppPath());
 
-  const port = await findAvailablePort();
-  process.env.PORT = String(port);
+  process.env.PORT = String(BACKEND_PORT);
   require(path.join(app.getAppPath(), 'backend.cjs'));
 
-  const appUrl = `http://127.0.0.1:${port}`;
-  await waitForBackend(appUrl);
+  const appUrl = `http://127.0.0.1:${BACKEND_PORT}`;
+  try {
+    await waitForBackend(appUrl);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('fetch failed')) {
+      throw new Error(
+        `Could not connect to SageSend's local service on port ${BACKEND_PORT}. ` +
+          'Close any other SageSend instance using that port and restart the app.',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
   createWindow(appUrl);
 }
 

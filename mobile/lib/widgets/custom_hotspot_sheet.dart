@@ -11,6 +11,7 @@ class CustomHotspotSheet extends StatefulWidget {
     required this.localDeviceId,
     required this.localDeviceName,
     required this.localPairCode,
+    required this.coordinatorHostAddress,
     required this.activeTransport,
     required this.myHotspot,
     required this.sharedHotspots,
@@ -24,6 +25,7 @@ class CustomHotspotSheet extends StatefulWidget {
   final String localDeviceId;
   final String localDeviceName;
   final String localPairCode;
+  final String coordinatorHostAddress;
   final TransportMode activeTransport;
   final CustomHotspotConfig myHotspot;
   final List<CustomHotspotConfig> sharedHotspots;
@@ -112,7 +114,7 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
           _security = HotspotSecurity.wpa;
         }
         if (nativeCreds.gatewayIp != null) {
-          _hostController.text = '${nativeCreds.gatewayIp}:2001';
+          _hostController.text = widget.coordinatorHostAddress;
         }
         _phoneHotspotActive = true;
         _statusMessage = 'Started local phone hotspot "${nativeCreds.ssid}".';
@@ -129,10 +131,10 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
       _detectingIp = false;
       _phoneHotspotActive = true;
       if (detected != null) {
-        final defaultPort = detected.ip.startsWith('172.20.10.') ? 2006 : 2001;
-        _hostController.text = '${detected.ip}:$defaultPort';
+        _hostController.text = widget.coordinatorHostAddress;
         _statusMessage =
-            'Detected ${detected.interfaceName} (${detected.ip}:$defaultPort). ${openedSettings ? "Opened Phone Hotspot Settings." : "Confirm hotspot is active on this phone."}';
+            'Detected phone hotspot interface ${detected.interfaceName} (${detected.ip}). ' 'The SageSend service address is ${widget.coordinatorHostAddress}. ' +
+            (openedSettings ? 'Opened Phone Hotspot Settings.' : 'Confirm hotspot is active on this phone.');
       } else {
         _statusMessage = openedSettings
             ? 'Opened Phone Hotspot Settings. Toggle Mobile Hotspot on, then tap Next.'
@@ -148,9 +150,9 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
     setState(() {
       _detectingIp = false;
       if (detected != null) {
-        final defaultPort = detected.ip.startsWith('172.20.10.') ? 2006 : 2001;
-        _hostController.text = '${detected.ip}:$defaultPort';
-        _statusMessage = 'Detected active interface ${detected.interfaceName}: ${detected.ip}:$defaultPort';
+        _hostController.text = widget.coordinatorHostAddress;
+        _statusMessage =
+            'Detected active interface ${detected.interfaceName}: ${detected.ip}. ' 'Using SageSend service at ${widget.coordinatorHostAddress}.';
       } else {
         _statusMessage = 'No active hotspot interface detected yet. Turn on Mobile Hotspot first.';
       }

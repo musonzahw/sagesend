@@ -64,10 +64,20 @@ export function PairDeviceModal({
     if (open) {
       setHotspotSsid(customHotspot.ssid || 'SageSend-Direct');
       setHotspotPassword(customHotspot.password || '');
+      const firstLanUrl = networkInfo?.lanUrls?.[0];
+      const lanHost = firstLanUrl
+        ? `${new URL(firstLanUrl).hostname}:${networkInfo?.port || 3000}`
+        : null;
+      const savedHost = customHotspot.hostIp;
+      const isOldPhoneGateway = [
+        '192.168.43.1:2001',
+        '172.20.10.1:2006',
+        '192.168.137.1:2024',
+      ].includes(savedHost);
       setHotspotHost(
-        customHotspot.hostIp ||
-          (networkInfo?.lanIps?.[0] ? `${networkInfo.lanIps[0]}:2001` : null) ||
-          '192.168.43.1:2001'
+        (!isOldPhoneGateway && savedHost) ||
+          lanHost ||
+          `${window.location.hostname}:${networkInfo?.port || 3000}`
       );
     }
   }, [open, customHotspot, networkInfo]);
@@ -75,7 +85,16 @@ export function PairDeviceModal({
   if (!open) return null;
 
   const formattedCode = `${localPairCode.slice(0, 3)} ${localPairCode.slice(3)}`;
-  const webPairUrl = `${window.location.origin}${window.location.pathname}?pair=${localPairCode}`;
+  const currentHost = window.location.hostname.toLowerCase();
+  const isLoopbackHost =
+    currentHost === 'localhost' ||
+    currentHost === '127.0.0.1' ||
+    currentHost === '::1';
+  const pairOrigin =
+    isLoopbackHost && networkInfo?.lanUrls?.[0]
+      ? networkInfo.lanUrls[0]
+      : window.location.origin;
+  const webPairUrl = `${pairOrigin}${window.location.pathname}?pair=${localPairCode}`;
   const cleanHotspotHost = hotspotHost.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const hotspotPairUrl = `http://${cleanHotspotHost || '192.168.43.1:2001'}?pair=${localPairCode}`;
   const activeQrUrl = pairingMode === 'hotspot-lan' ? hotspotPairUrl : webPairUrl;
@@ -170,6 +189,32 @@ export function PairDeviceModal({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {networkInfo?.lanUrls?.length ? (
+            <div className="p-3.5 rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] space-y-2">
+              <div className="text-xs font-semibold text-[#111110] dark:text-[#F5F1E8]">
+                Connect Flutter mobile to this desktop
+              </div>
+              <p className="text-[11px] leading-relaxed text-[#6B675E] dark:text-[#9A958B]">
+                On the phone, open Pair Devices → Coordinator Server URL and use an address
+                on the same Wi-Fi or phone hotspot. The service listens on port {networkInfo.port}.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {networkInfo.lanUrls.map((url) => (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => void handleCopy(url, 'link')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#D5CFC2] dark:border-[#262624] text-[11px] font-mono-tabular text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414] cursor-pointer"
+                    title="Copy this address for the Flutter mobile coordinator"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {url}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {/* Pairing Mode Switcher */}
           <div

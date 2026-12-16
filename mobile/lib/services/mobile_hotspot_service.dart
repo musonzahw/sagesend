@@ -89,19 +89,17 @@ class MobileHotspotService {
       DetectedHotspotInterface? fallback;
       for (final iface in interfaces) {
         final lowerName = iface.name.toLowerCase();
-        final isHotspotIface = lowerName.contains('ap') ||
-            lowerName.contains('swlan') ||
-            lowerName.contains('bridge') ||
-            lowerName.contains('rndis') ||
-            lowerName.contains('tether');
+        final isHotspotIface = RegExp(
+          r'^(ap\d*|softap\d*|swlan\d*|bridge\d*|rndis\d*|tether\d*)$',
+        ).hasMatch(lowerName);
 
         for (final addr in iface.addresses) {
           final ip = addr.address;
-          final isHotspotSubnet = ip.startsWith('192.168.43.') ||
-              ip.startsWith('172.20.10.') ||
-              ip.startsWith('192.168.137.');
+          final isHotspotGateway = ip == '192.168.43.1' ||
+              ip == '172.20.10.1' ||
+              ip == '192.168.137.1';
 
-          if (isHotspotIface || isHotspotSubnet) {
+          if (isHotspotIface || isHotspotGateway) {
             return DetectedHotspotInterface(
               ip: ip,
               interfaceName: iface.name,

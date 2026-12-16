@@ -26,6 +26,7 @@ class RadarHomeScreen extends StatefulWidget {
     super.key,
     required this.client,
     required this.localDeviceId,
+    required this.localDeviceName,
     required this.localPairCode,
     required this.peers,
     required this.selectedTargetIds,
@@ -48,6 +49,7 @@ class RadarHomeScreen extends StatefulWidget {
 
   final TransferEngineClient client;
   final String localDeviceId;
+  final String localDeviceName;
   final String localPairCode;
   final List<PeerDevice> peers;
   final List<String> selectedTargetIds;
@@ -152,6 +154,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
         await for (final task in widget.client.streamLargeFile(
           file: file,
           mode: widget.transport,
+          senderPeerId: widget.localDeviceId,
+          senderName: widget.localDeviceName,
           targetPeerId: target?.id,
           targetPeerName: target?.name ?? 'Local HTTP Vault',
           encrypted: _encryptE2EE,

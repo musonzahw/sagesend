@@ -20,6 +20,7 @@ import {
 } from './types/transfer';
 import {
   detectPlatform,
+  formatBytes,
   generateRandomPairKey,
   generateSasCode,
   getInitialDeviceName,
@@ -52,6 +53,12 @@ interface TransferController {
   paused: boolean;
   cancelled: boolean;
   resumeResolver?: () => void;
+}
+
+interface IncomingTransferReady {
+  fromPeerName: string;
+  fileName: string;
+  fileSize: number;
 }
 
 const HISTORY_STORAGE_KEY = 'sagesend_history_v1';
@@ -140,6 +147,8 @@ export default function App() {
     }
   });
   const [incomingOffer, setIncomingOffer] = useState<IncomingOffer | null>(null);
+  const [incomingTransferReady, setIncomingTransferReady] =
+    useState<IncomingTransferReady | null>(null);
   const [incomingPairRequest, setIncomingPairRequest] = useState<IncomingPairRequest | null>(null);
   const [pairModalOpen, setPairModalOpen] = useState(false);
   const [hotspotModalOpen, setHotspotModalOpen] = useState(false);
@@ -270,16 +279,16 @@ export default function App() {
 
         let detectedHostIp: string | null = null;
         for (const ip of ips) {
-          if (ip.startsWith('192.168.43.')) {
-            detectedHostIp = `${ip}:2001`;
+          if (ip === '192.168.43.1') {
+            detectedHostIp = `${ip}:${data.port}`;
             break;
           }
-          if (ip.startsWith('172.20.10.')) {
-            detectedHostIp = `${ip}:2006`;
+          if (ip === '172.20.10.1') {
+            detectedHostIp = `${ip}:${data.port}`;
             break;
           }
-          if (ip.startsWith('192.168.137.')) {
-            detectedHostIp = `${ip}:2024`;
+          if (ip === '192.168.137.1') {
+            detectedHostIp = `${ip}:${data.port}`;
             break;
           }
         }
@@ -728,6 +737,18 @@ export default function App() {
               files: msg.files || [],
               receivedAt: Date.now(),
             });
+            return;
+          }
+
+          if (msg.type === 'transfer:stored') {
+            setIncomingTransferReady({
+              fromPeerName: String(msg.fromPeerName || 'Nearby device'),
+              fileName: String(msg.fileName || 'Received file'),
+              fileSize: Number(msg.fileSize || 0),
+            });
+            setActiveNav('links');
+            void fetchLinks();
+            playChime('offer', chimeRef.current);
             return;
           }
 
@@ -1656,6 +1677,37 @@ export default function App() {
         onAccept={handleAcceptOffer}
         onDecline={handleDeclineOffer}
       />
+
+      {incomingTransferReady && (
+        <div className="fixed bottom-5 right-5 z-50 w-[min(24rem,calc(100vw-2.5rem))] rounded-xl border border-[#D5CFC2] dark:border-[#262624] bg-[#FAF8F3] dark:bg-[#0A0A0A] p-4 shadow-xl">
+          <div className="text-sm font-semibold text-[#111110] dark:text-[#F5F1E8]">
+            File received from {incomingTransferReady.fromPeerName}
+          </div>
+          <p className="mt-1 truncate text-xs text-[#6B675E] dark:text-[#9A958B]">
+            {incomingTransferReady.fileName} · {formatBytes(incomingTransferReady.fileSize)}
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIncomingTransferReady(null)}
+              className="rounded-lg px-3 py-1.5 text-xs text-[#6B675E] dark:text-[#9A958B] hover:bg-[#EFEAE0] dark:hover:bg-[#141414]"
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNav('links');
+                setIncomingTransferReady(null);
+                void fetchLinks();
+              }}
+              className="rounded-lg bg-[#0B0B0A] px-3 py-1.5 text-xs font-semibold text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+            >
+              View received files
+            </button>
+          </div>
+        </div>
+      )}
 
       <MediaPreviewModal
         target={previewTarget}
