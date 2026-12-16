@@ -1,0 +1,389 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SageSend Transfer & Pairing API",
+    "version": "1.0.0",
+    "description": "Unified API documentation for the SageSend Local HTTP Range Bridge (Node / Rust Axum), WebSocket Discovery & 6-Digit/QR Pairing Protocol, and Laravel Coordination Backend."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Active SageSend Transfer Bridge (Port 3000)"
+    },
+    {
+      "url": "http://127.0.0.1:8000/api/v1",
+      "description": "Laravel Coordination Plane"
+    }
+  ],
+  "tags": [
+    { "name": "Transfers", "description": "Chunked multi-GB file initialization, binary slice upload, and SHA-256 assembly" },
+    { "name": "HTTP Links", "description": "Local HTTP download URLs with HTTP 206 byte-range resume & PIN protection" },
+    { "name": "Network", "description": "Local LAN IPv4 interface discovery and active peer telemetry" },
+    { "name": "Pairing (Laravel)", "description": "Device announcement, 6-digit/QR pairing, and session coordination" }
+  ],
+  "paths": {
+    "/api/network-info": {
+      "get": {
+        "tags": ["Network"],
+        "summary": "Get active LAN IPv4 addresses and peer count",
+        "responses": {
+          "200": {
+            "description": "Local network interfaces and listener details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "port": { "type": "integer", "example": 3000 },
+                    "lanIps": { "type": "array", "items": { "type": "string" } },
+                    "origin": { "type": "string" },
+                    "lanUrls": { "type": "array", "items": { "type": "string" } },
+                    "activePeers": { "type": "integer" },
+                    "activeHotspots": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hotspot": {
+      "get": {
+        "tags": ["Network"],
+        "summary": "List active custom hotspot profiles published by connected devices",
+        "responses": {
+          "200": {
+            "description": "Active shared hotspot profiles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hotspots": {
+                      "type": "array",
+                      "items": { "type": "object" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Network"],
+        "summary": "Publish and sync a custom hotspot profile so both devices can connect",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ssid", "hostIp"],
+                "properties": {
+                  "ownerPeerId": { "type": "string" },
+                  "ownerName": { "type": "string" },
+                  "pairCode": { "type": "string", "example": "738291" },
+                  "ssid": { "type": "string", "example": "SageSend-Studio5G" },
+                  "password": { "type": "string", "example": "sage-pass-2026" },
+                  "security": { "type": "string", "enum": ["WPA", "WPA3", "nopass"], "default": "WPA" },
+                  "hidden": { "type": "boolean", "default": false },
+                  "band": { "type": "string", "enum": ["5GHz", "2.4GHz"], "default": "5GHz" },
+                  "hostIp": { "type": "string", "example": "192.168.43.1:2001" },
+                  "sendingProfile": { "type": "string", "enum": ["lan-wifi", "wifi-http", "bluetooth", "hybrid"], "default": "lan-wifi" },
+                  "phoneHotspotActive": { "type": "boolean", "default": false }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Hotspot profile published and broadcast to peers" },
+          "400": { "description": "Invalid SSID or WPA password" }
+        }
+      }
+    },
+    "/api/hotspot/{ownerPeerId}": {
+      "delete": {
+        "tags": ["Network"],
+        "summary": "Stop sharing an active custom hotspot profile",
+        "parameters": [
+          { "name": "ownerPeerId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Hotspot profile removed" }
+        }
+      }
+    },
+    "/api/hotspot/ping": {
+      "post": {
+        "tags": ["Network"],
+        "summary": "Ping connected devices when phone hotspot is toggled on/off in System Settings outside the app",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ssid"],
+                "properties": {
+                  "active": { "type": "boolean", "default": true },
+                  "ssid": { "type": "string", "example": "Pixel-Hotspot" },
+                  "hostIp": { "type": "string", "example": "192.168.43.1:2001" },
+                  "ownerPeerId": { "type": "string" },
+                  "ownerName": { "type": "string" },
+                  "interfaceName": { "type": "string", "example": "ap0" },
+                  "source": { "type": "string", "enum": ["system-settings", "app"], "default": "system-settings" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Hotspot ping broadcast to all peers" }
+        }
+      }
+    },
+    "/api/transfers/init": {
+      "post": {
+        "tags": ["Transfers"],
+        "summary": "Initialize a resumable chunked file transfer session",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["fileName", "fileSize", "totalChunks"],
+                "properties": {
+                  "fileName": { "type": "string", "example": "archive.zip" },
+                  "fileSize": { "type": "integer", "example": 104857600 },
+                  "mimeType": { "type": "string", "example": "application/zip" },
+                  "totalChunks": { "type": "integer", "example": 13 },
+                  "sha256Expected": { "type": "string" },
+                  "mode": { "type": "string", "enum": ["lan-wifi", "wifi-http", "bluetooth", "hybrid"] },
+                  "senderPeerId": { "type": "string" },
+                  "senderName": { "type": "string" },
+                  "targetPeerId": { "type": "string" },
+                  "pin": { "type": "string", "example": "4829" },
+                  "maxDownloads": { "type": "integer", "default": 10 },
+                  "expiresInMinutes": { "type": "integer", "default": 60 },
+                  "encrypted": { "type": "boolean", "default": false },
+                  "encryptionAlg": { "type": "string", "example": "AES-256-GCM" },
+                  "kdfSalt": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transfer session initialized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fileId": { "type": "string", "format": "uuid" },
+                    "token": { "type": "string" },
+                    "downloadPath": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid transfer metadata" }
+        }
+      }
+    },
+    "/api/transfers/{fileId}/chunk/{index}": {
+      "put": {
+        "tags": ["Transfers"],
+        "summary": "Upload a single raw binary chunk for an active transfer",
+        "parameters": [
+          { "name": "fileId", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "index", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": { "type": "string", "format": "binary" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Chunk persisted to disk" },
+          "400": { "description": "Invalid chunk index or payload" },
+          "404": { "description": "Transfer session not found" }
+        }
+      }
+    },
+    "/api/transfers/{fileId}/complete": {
+      "post": {
+        "tags": ["Transfers"],
+        "summary": "Assemble uploaded chunks, compute SHA-256 digest, and publish HTTP download URL",
+        "parameters": [
+          { "name": "fileId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "File assembled and ready at downloadPath" },
+          "400": { "description": "Missing chunks" },
+          "404": { "description": "Transfer session not found" },
+          "422": { "description": "SHA-256 checksum mismatch" }
+        }
+      }
+    },
+    "/api/links": {
+      "get": {
+        "tags": ["HTTP Links"],
+        "summary": "List all active completed HTTP share links",
+        "responses": {
+          "200": { "description": "Array of active share link records" }
+        }
+      }
+    },
+    "/api/links/{token}": {
+      "delete": {
+        "tags": ["HTTP Links"],
+        "summary": "Revoke and delete a shared HTTP transfer link and its files",
+        "parameters": [
+          { "name": "token", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Link revoked" },
+          "404": { "description": "Link not found" }
+        }
+      }
+    },
+    "/api/bundles": {
+      "post": {
+        "tags": ["HTTP Links"],
+        "summary": "Publish a unified on-the-fly streaming .zip HTTP link from completed transfer fileIds without duplicating disk storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["fileIds"],
+                "properties": {
+                  "fileIds": { "type": "array", "items": { "type": "string" } },
+                  "bundleName": { "type": "string", "example": "SageSend-Bundle.zip" },
+                  "pin": { "type": "string" },
+                  "maxDownloads": { "type": "integer", "default": 10 },
+                  "expiresInMinutes": { "type": "integer", "default": 60 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Streaming ZIP bundle link created" },
+          "400": { "description": "Missing fileIds" }
+        }
+      }
+    },
+    "/d/{token}/{filename}": {
+      "get": {
+        "tags": ["HTTP Links"],
+        "summary": "Download, zip-stream, or inline-preview a shared file via HTTP 206 byte-range streaming",
+        "parameters": [
+          { "name": "token", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "filename", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "pin", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "preview", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1"] } },
+          { "name": "Range", "in": "header", "required": false, "schema": { "type": "string", "example": "bytes=0-1048575" } }
+        ],
+        "responses": {
+          "200": { "description": "Full file or streaming ZIP stream" },
+          "206": { "description": "Partial byte-range media stream" },
+          "401": { "description": "PIN required HTML gate" },
+          "404": { "description": "Link unavailable" },
+          "410": { "description": "Link expired" }
+        }
+      }
+    },
+    "/api/v1/devices/announce": {
+      "post": {
+        "tags": ["Pairing (Laravel)"],
+        "summary": "Announce device identity, visibility, and 6-digit pair code to Laravel registry",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["device_uuid", "name", "platform", "transport", "visibility", "pair_code"],
+                "properties": {
+                  "device_uuid": { "type": "string" },
+                  "name": { "type": "string" },
+                  "platform": { "type": "string", "enum": ["Windows", "macOS", "Linux", "iOS", "Android", "Web"] },
+                  "transport": { "type": "string", "enum": ["lan-wifi", "wifi-http", "bluetooth", "hybrid"] },
+                  "visibility": { "type": "string", "enum": ["everyone", "contacts", "hidden"] },
+                  "pair_code": { "type": "string", "example": "738291" },
+                  "lan_endpoint": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Device announced" }
+        }
+      }
+    },
+    "/api/v1/devices/pair": {
+      "post": {
+        "tags": ["Pairing (Laravel)"],
+        "summary": "Request pairing between sender and receiver using a 6-digit code or QR link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["requester_uuid", "target_pair_code"],
+                "properties": {
+                  "requester_uuid": { "type": "string" },
+                  "target_pair_code": { "type": "string", "example": "738291" },
+                  "pairing_mode": { "type": "string", "enum": ["qr-code", "bluetooth", "hotspot-lan"], "default": "qr-code" },
+                  "auto_pair": { "type": "boolean", "default": false }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Pair request created or established" },
+          "404": { "description": "Target pair code not found" }
+        }
+      }
+    },
+    "/api/v1/devices/pair/accept": {
+      "post": {
+        "tags": ["Pairing (Laravel)"],
+        "summary": "Confirm a pending pairing request between two devices",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["acceptor_uuid", "requester_uuid"],
+                "properties": {
+                  "acceptor_uuid": { "type": "string" },
+                  "requester_uuid": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Symmetric trust pair stored" }
+        }
+      }
+    }
+  }
+}

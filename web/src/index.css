@@ -1,0 +1,145 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Manrope", system-ui, sans-serif;
+    --font-sans: "Manrope", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: #F7F4ED;
+    color: #111110;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html.dark {
+    background-color: #000000;
+    color: #F5F1E8;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #F7F4ED;
+    color: #111110;
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html.dark body {
+    background-color: #000000;
+    color: #F5F1E8;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes radar-pulse {
+  0% {
+    transform: scale(0.24);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+@keyframes radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radar-orbit-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes radar-core-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes radar-beam-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.animate-radar-ring-1 {
+  animation: radar-pulse 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0s infinite;
+}
+
+.animate-radar-ring-2 {
+  animation: radar-pulse 3.6s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
+}
+
+.animate-radar-ring-3 {
+  animation: radar-pulse 3.6s cubic-bezier(0.22, 1, 0.36, 1) 2.4s infinite;
+}
+
+.animate-radar-sweep {
+  animation: radar-sweep 4.8s linear infinite;
+}
+
+.animate-radar-orbit {
+  animation: radar-orbit-reverse 28s linear infinite;
+}
+
+.animate-radar-core {
+  animation: radar-core-breathe 2.4s ease-in-out infinite;
+}
+
+.animate-radar-beam {
+  animation: radar-beam-dash 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-radar-ring-1,
+  .animate-radar-ring-2,
+  .animate-radar-ring-3,
+  .animate-radar-sweep,
+  .animate-radar-orbit,
+  .animate-radar-core,
+  .animate-radar-beam {
+    animation: none;
+  }
+  .animate-radar-ring-1,
+  .animate-radar-ring-2,
+  .animate-radar-ring-3 {
+    opacity: 0.16;
+    transform: scale(0.75);
+  }
+}
+

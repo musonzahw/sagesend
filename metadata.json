@@ -1,0 +1,6 @@
+{
+  "name": "FluxDrop",
+  "description": "Unified cross-platform file transfer workspace combining AirDrop, Quick Share, Bluetooth, and Local HTTP URL streaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
