@@ -86,12 +86,22 @@ interface CustomHotspotConfig {
 
 const peers = new Map<string, { device: PeerDevice; socket: WebSocket }>();
 const pairedEdges = new Map<string, Set<string>>();
+const pendingPairRequests = new Map<
+  string,
+  {
+    requesterId: string;
+    targetPeerId: string;
+    pairingMode: string;
+    linkKey: string;
+    expiresAt: number;
+  }
+>();
 const activeHotspots = new Map<string, CustomHotspotConfig>();
 const transfersById = new Map<string, TransferSession>();
 const transfersByToken = new Map<string, TransferSession>();
 
 function generatePairCode(): string {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 function addPairedEdge(a: string, b: string) {
@@ -196,7 +206,7 @@ function normalizeHotspotConfig(
   const password = security === 'nopass' ? '' : String(raw.password ?? '').slice(0, 63);
   if (security !== 'nopass' && password.length < 8) return null;
   const band: HotspotBand = raw.band === '2.4GHz' ? '2.4GHz' : '5GHz';
-  const hostIp = String(raw.hostIp ?? '192.168.43.1:2001').trim().slice(0, 100) || '192.168.43.1:2001';
+  const hostIp = String(raw.hostIp ?? '').trim().slice(0, 100);
   const ownerPeerId = String(raw.ownerPeerId ?? fallbackOwnerPeerId).slice(0, 64) || fallbackOwnerPeerId;
   const ownerName = String(raw.ownerName ?? fallbackOwnerName).slice(0, 40) || fallbackOwnerName;
   const pairCode = String(raw.pairCode ?? fallbackPairCode).replace(/\D/g, '').slice(0, 6) || fallbackPairCode;
@@ -283,7 +293,7 @@ function applyHotspotPing(raw: Record<string, unknown>, ownerPeerId: string, own
   const existing = activeHotspots.get(ownerPeerId);
   const ssid = String(raw.ssid ?? existing?.ssid ?? 'Phone-Hotspot').trim().slice(0, 32) || 'Phone-Hotspot';
   const hostIp =
-    String(raw.hostIp ?? existing?.hostIp ?? '192.168.43.1:2001').trim().slice(0, 100) || '192.168.43.1:2001';
+    String(raw.hostIp ?? existing?.hostIp ?? '').trim().slice(0, 100);
   const source: 'system-settings' | 'app' = raw.source === 'app' ? 'app' : 'system-settings';
   const interfaceName = raw.interfaceName ? String(raw.interfaceName).slice(0, 32) : undefined;
 
@@ -996,6 +1006,13 @@ async function startServer() {
             return;
           }
 
+          const now = Date.now();
+          for (const [requestId, request] of pendingPairRequests) {
+            if (request.expiresAt <= now) pendingPairRequests.delete(requestId);
+          }
+          const requestId = crypto.randomUUID();
+          const linkKey = String(crypto.randomInt(100000, 1000000));
+
           if (msg.autoPair) {
             addPairedEdge(requester.id, targetEntry.device.id);
             sendToPeer(requester.id, {
@@ -1003,29 +1020,41 @@ async function startServer() {
               peerId: targetEntry.device.id,
               peerName: targetEntry.device.name,
               pairingMode,
+              linkKey,
             });
             sendToPeer(targetEntry.device.id, {
               type: 'pair:established',
               peerId: requester.id,
               peerName: requester.name,
               pairingMode,
+              linkKey,
             });
             broadcastPeers();
           } else {
+            pendingPairRequests.set(requestId, {
+              requesterId: requester.id,
+              targetPeerId: targetEntry.device.id,
+              pairingMode,
+              linkKey,
+              expiresAt: now + 2 * 60 * 1000,
+            });
             sendToPeer(targetEntry.device.id, {
               type: 'pair:incoming',
-              requestId: crypto.randomUUID(),
+              requestId,
               fromPeerId: requester.id,
               fromName: requester.name,
               fromPlatform: requester.platform,
               fromPairCode: requester.pairCode,
               pairingMode,
+              linkKey,
             });
             socket.send(
               JSON.stringify({
                 type: 'pair:pending',
+                requestId,
                 targetName: targetEntry.device.name,
                 pairingMode,
+                linkKey,
               })
             );
           }
@@ -1033,9 +1062,28 @@ async function startServer() {
         }
 
         if (msg.type === 'pair:accept' && registeredId && msg.targetPeerId) {
+          const requestId = String(msg.requestId || '');
+          const pending = pendingPairRequests.get(requestId);
+          if (
+            !pending ||
+            pending.expiresAt <= Date.now() ||
+            pending.targetPeerId !== registeredId ||
+            pending.requesterId !== String(msg.targetPeerId)
+          ) {
+            if (pending) pendingPairRequests.delete(requestId);
+            socket.send(
+              JSON.stringify({
+                type: 'pair:error',
+                message: 'This pairing request expired or is no longer valid. Request pairing again.',
+              })
+            );
+            return;
+          }
+
+          pendingPairRequests.delete(requestId);
           const acceptor = peers.get(registeredId)?.device;
-          const requester = peers.get(String(msg.targetPeerId))?.device;
-          const pairingMode = String(msg.pairingMode || 'qr-code');
+          const requester = peers.get(pending.requesterId)?.device;
+          const pairingMode = pending.pairingMode;
           if (acceptor && requester) {
             addPairedEdge(acceptor.id, requester.id);
             sendToPeer(acceptor.id, {
@@ -1043,24 +1091,42 @@ async function startServer() {
               peerId: requester.id,
               peerName: requester.name,
               pairingMode,
+              linkKey: pending.linkKey,
             });
             sendToPeer(requester.id, {
               type: 'pair:established',
               peerId: acceptor.id,
               peerName: acceptor.name,
               pairingMode,
+              linkKey: pending.linkKey,
             });
             broadcastPeers();
+          } else {
+            socket.send(
+              JSON.stringify({
+                type: 'pair:error',
+                message: 'The other device disconnected before pairing completed.',
+              })
+            );
           }
           return;
         }
 
         if (msg.type === 'pair:decline' && registeredId && msg.targetPeerId) {
           const decliner = peers.get(registeredId)?.device;
-          sendToPeer(String(msg.targetPeerId), {
-            type: 'pair:error',
-            message: `${decliner?.name || 'Target device'} declined the pairing request.`,
-          });
+          const requestId = String(msg.requestId || '');
+          const pending = pendingPairRequests.get(requestId);
+          if (
+            pending &&
+            pending.targetPeerId === registeredId &&
+            pending.requesterId === String(msg.targetPeerId)
+          ) {
+            pendingPairRequests.delete(requestId);
+            sendToPeer(pending.requesterId, {
+              type: 'pair:error',
+              message: `${decliner?.name || 'Target device'} declined the pairing request.`,
+            });
+          }
           return;
         }
 
@@ -1141,6 +1207,22 @@ async function startServer() {
     socket.on('close', () => {
       if (registeredId) {
         peers.delete(registeredId);
+        for (const [requestId, request] of pendingPairRequests) {
+          if (
+            request.requesterId === registeredId ||
+            request.targetPeerId === registeredId
+          ) {
+            pendingPairRequests.delete(requestId);
+            const otherPeerId =
+              request.requesterId === registeredId
+                ? request.targetPeerId
+                : request.requesterId;
+            sendToPeer(otherPeerId, {
+              type: 'pair:error',
+              message: 'Pairing cancelled because the other device disconnected.',
+            });
+          }
+        }
         const linked = pairedEdges.get(registeredId);
         if (linked) {
           for (const other of linked) {

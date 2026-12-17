@@ -60,6 +60,9 @@ class _SageSendAppState extends State<SageSendApp> {
   List<CustomHotspotConfig> _sharedHotspots = [];
   String? _discoveryError;
   bool _coordinatorConnected = false;
+  bool _coordinatorDiscoveryProbeActive = false;
+  DateTime? _lastCoordinatorDiscoveryProbe;
+  String? _discoveredCoordinatorUrl;
   ({String text, bool isError})? _pairFeedback;
   String? _pendingPairCode;
   PairingMode _pendingPairingMode = PairingMode.qrCode;
@@ -106,14 +109,12 @@ class _SageSendAppState extends State<SageSendApp> {
       ownerPeerId: _deviceId,
       ownerName: _deviceName,
       pairCode: _pairCode,
-      ssid: 'SageSend-${1000 + rng.nextInt(8999)}',
-      password: 'sage${100000 + rng.nextInt(899999)}',
+      ssid: '',
+      password: '',
       hostIp: _client.coordinatorHostAddress,
     );
     _discoverySub = _discovery.devices.listen(
-      (devices) {
-        if (mounted) setState(() => _nearbyCoordinators = devices);
-      },
+      _handleNearbyCoordinators,
       onError: (Object error) {
         if (mounted) {
           setState(
@@ -183,10 +184,72 @@ class _SageSendAppState extends State<SageSendApp> {
     }
   }
 
+  void _handleNearbyCoordinators(List<NearbyCoordinator> devices) {
+    if (!mounted) return;
+    setState(() => _nearbyCoordinators = devices);
+    if (devices.isEmpty || _coordinatorConnected) return;
+
+    final now = DateTime.now();
+    if (_coordinatorDiscoveryProbeActive ||
+        (_lastCoordinatorDiscoveryProbe != null &&
+            now.difference(_lastCoordinatorDiscoveryProbe!) <
+                const Duration(seconds: 5))) {
+      return;
+    }
+
+    _lastCoordinatorDiscoveryProbe = now;
+    _coordinatorDiscoveryProbeActive = true;
+    unawaited(_connectToDiscoveredCoordinator(devices));
+  }
+
+  Future<void> _connectToDiscoveredCoordinator(
+    List<NearbyCoordinator> devices,
+  ) async {
+    try {
+      final candidates = <String>{
+        ...devices.map((device) => device.baseUrl),
+        _client.coordinatorBaseUrl,
+      };
+      final reachableUrl = await _client.findReachableCoordinator(candidates);
+      if (!mounted || reachableUrl == null) return;
+      _discoveredCoordinatorUrl = reachableUrl;
+
+      if (_sameCoordinator(reachableUrl, _client.coordinatorBaseUrl)) {
+        if (!_coordinatorConnected) _connectSignaling();
+        return;
+      }
+
+      final coordinator = devices.firstWhere(
+        (device) => _sameCoordinator(device.baseUrl, reachableUrl),
+        orElse: () => devices.first,
+      );
+      setState(() {
+        _pairFeedback = (
+          text: 'Found ${coordinator.name}. Connecting to SageSend…',
+          isError: false,
+        );
+      });
+      _updateCoordinatorUrl(reachableUrl);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _pairFeedback = (
+            text: 'Could not connect to nearby SageSend desktop: $error',
+            isError: true,
+          );
+        });
+      }
+    } finally {
+      _coordinatorDiscoveryProbeActive = false;
+    }
+  }
+
   Future<void> _initializeCoordinator() async {
     final preferences = await SharedPreferences.getInstance();
     final savedUrl = preferences.getString('sagesend_coordinator_url');
-    if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+    if (savedUrl != null &&
+        savedUrl.trim().isNotEmpty &&
+        _discoveredCoordinatorUrl == null) {
       _client.updateCoordinatorUrl(savedUrl);
       _myHotspot = CustomHotspotConfig(
         ownerPeerId: _deviceId,
@@ -239,7 +302,14 @@ class _SageSendAppState extends State<SageSendApp> {
         .listen((msg) {
       final type = msg['type'] as String?;
       if (type == 'peer:registered') {
-        setState(() => _coordinatorConnected = true);
+        setState(() {
+          _coordinatorConnected = true;
+          _pairFeedback = (
+            text:
+                'Connected to the desktop. Nearby devices will appear in Radar.',
+            isError: false,
+          );
+        });
         final pendingPairCode = _pendingPairCode;
         if (pendingPairCode != null) {
           _pendingPairCode = null;
@@ -255,24 +325,38 @@ class _SageSendAppState extends State<SageSendApp> {
           });
         }
       } else if (type == 'connection:error') {
+        _pendingPairCode = null;
         setState(() => _coordinatorConnected = false);
+        if (msg['message'] != null) {
+          setState(() {
+            _pairFeedback = (
+              text:
+                  'Could not connect to SageSend coordinator: ${msg['message']}',
+              isError: true,
+            );
+          });
+        }
       } else if (type == 'pair:pending') {
+        final linkKey = msg['linkKey'] as String? ?? '';
+        final targetName = msg['targetName'] as String? ?? 'device';
         setState(() {
           _pairFeedback = (
-            text:
-                'Request sent to ${msg['targetName'] ?? 'device'}; approve it there.',
+            text: 'Request sent to $targetName. Shared key: $linkKey.',
             isError: false,
           );
         });
+        _showSaveStatus('Pair request sent. Shared key: $linkKey');
       } else if (type == 'pair:error') {
         _pendingSendPeerId = null;
         _pendingPairCode = null;
+        final message = msg['message'] as String? ?? 'Pairing request failed.';
         setState(() {
           _pairFeedback = (
-            text: msg['message'] as String? ?? 'Pairing request failed.',
+            text: message,
             isError: true,
           );
         });
+        _showSaveStatus(message);
       } else if (type == 'peers:sync' && msg['peers'] is List) {
         setState(() {
           _peers = (msg['peers'] as List)
@@ -307,24 +391,28 @@ class _SageSendAppState extends State<SageSendApp> {
           fromPlatform: msg['fromPlatform'] as String? ?? 'Web',
           fromPairCode: msg['fromPairCode'] as String? ?? '000000',
           pairingMode: PairingMode.fromWire(msg['pairingMode'] as String?),
+          linkKey: msg['linkKey'] as String? ?? '',
         );
         _showIncomingPairDialog(req);
       } else if (type == 'pair:established' && msg['peerId'] != null) {
         final peerId = msg['peerId'] as String;
         final peerName = msg['peerName'] as String? ?? 'Nearby device';
+        final linkKey = msg['linkKey'] as String? ?? '';
         final shouldContinueToSend = _pendingSendPeerId == peerId;
         if (shouldContinueToSend) _pendingSendPeerId = null;
         setState(() {
+          _selectedIndex = 0;
           _selectedTargetIds = [peerId];
           _pairFeedback = (
-            text: 'Paired with $peerName.',
+            text: 'Connected to $peerName. Shared key: $linkKey.',
             isError: false,
           );
         });
+        _showSaveStatus('Connected to $peerName. Shared key: $linkKey');
         if (shouldContinueToSend) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
-              unawaited(_showSendModeDialog(peerId, peerName));
+              unawaited(_showSendModeDialog(peerId, peerName, linkKey));
             }
           });
         }
@@ -536,7 +624,7 @@ class _SageSendAppState extends State<SageSendApp> {
       builder: (ctx) => AlertDialog(
         title: Text('Pair with ${req.fromName}?'),
         content: Text(
-          '${req.pairingMode.label} request from ${req.fromPlatform} (code ${req.fromPairCode}). Pair for direct drops and Contacts-Only discovery.',
+          '${req.pairingMode.label} request from ${req.fromPlatform}.\n\nShared pairing key: ${req.linkKey}\n\nBoth devices should show the same key before you confirm.',
         ),
         actions: [
           OutlinedButton(
@@ -600,28 +688,41 @@ class _SageSendAppState extends State<SageSendApp> {
       return;
     }
 
-    final serverUrl = scanned.serverUrl;
-    if (serverUrl != null &&
-        !_sameCoordinator(serverUrl, _client.coordinatorBaseUrl)) {
+    final serverUrls = scanned.serverUrls.isNotEmpty
+        ? scanned.serverUrls
+        : _nearbyCoordinators.map((device) => device.baseUrl).toList();
+    final connectedServerMatches = _coordinatorConnected &&
+        serverUrls
+            .any((url) => _sameCoordinator(url, _client.coordinatorBaseUrl));
+    if (serverUrls.isNotEmpty && !connectedServerMatches) {
+      setState(() {
+        _pairFeedback = (
+          text: 'Checking the SageSend coordinator address in the QR…',
+          isError: false,
+        );
+      });
+      final serverUrl = await _client.findReachableCoordinator(serverUrls);
+      if (!mounted) return;
+      if (serverUrl == null) {
+        setState(() {
+          _pairFeedback = (
+            text:
+                'Could not reach the SageSend server in this QR. Join the same Wi-Fi/hotspot and allow SageSend through the desktop firewall.',
+            isError: true,
+          );
+        });
+        return;
+      }
       _pendingPairCode = scanned.code;
       _pendingPairingMode = PairingMode.qrCode;
       setState(() {
-        _pairFeedback = (
-          text: 'Connecting to the desktop in the QR code…',
-          isError: false,
-        );
+        _pairFeedback = (text: 'Connecting to SageSend…', isError: false);
       });
       _updateCoordinatorUrl(serverUrl);
       return;
     }
 
     if (!_coordinatorConnected) {
-      if (serverUrl != null) {
-        _pendingPairCode = scanned.code;
-        _pendingPairingMode = PairingMode.qrCode;
-        _updateCoordinatorUrl(serverUrl);
-        return;
-      }
       setState(() {
         _pairFeedback = (
           text:
@@ -739,31 +840,11 @@ class _SageSendAppState extends State<SageSendApp> {
 
   Future<void> _handleRadarPeerTap(PeerDevice peer) async {
     if (!_coordinatorConnected) {
-      _showSaveStatus('Connect to the same SageSend desktop before pairing.');
+      _showSaveStatus(
+          'Looking for the SageSend desktop. Join its hotspot and try again.');
       return;
     }
     if (!peer.isPaired) {
-      final shouldRequest = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text('Connect to ${peer.name}?'),
-          content: const Text(
-            'SageSend will send a pairing request to this device. '
-            'The other person must approve it before you can send files.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Request connection'),
-            ),
-          ],
-        ),
-      );
-      if (shouldRequest != true || !mounted) return;
       if (!RegExp(r'^\d{6}$').hasMatch(peer.pairCode)) {
         _showSaveStatus(
             'That device has no valid pairing code. Reconnect and try again.');
@@ -773,18 +854,26 @@ class _SageSendAppState extends State<SageSendApp> {
       setState(() {
         _selectedTargetIds = [peer.id];
         _pairFeedback = (
-          text: 'Waiting for ${peer.name} to approve the connection request…',
+          text: 'Requesting ${peer.name}. Waiting for approval…',
           isError: false,
         );
       });
-      _client.requestPairCode(peer.pairCode);
+      _client.requestPairCode(
+        peer.pairCode,
+        pairingMode: PairingMode.hotspotLan,
+      );
+      _showSaveStatus('Connection request sent to ${peer.name}.');
       return;
     }
 
     await _showSendModeDialog(peer.id, peer.name);
   }
 
-  Future<void> _showSendModeDialog(String peerId, String peerName) async {
+  Future<void> _showSendModeDialog(
+    String peerId,
+    String peerName, [
+    String? linkKey,
+  ]) async {
     var selectedMode = _transport;
     final mode = await showDialog<TransportMode>(
       context: context,
@@ -795,7 +884,11 @@ class _SageSendAppState extends State<SageSendApp> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Choose the sending mode, then select the files.'),
+              Text(
+                linkKey == null || linkKey.isEmpty
+                    ? 'Choose the sending mode, then select the files.'
+                    : 'Connected. Shared pairing key: $linkKey\nChoose the sending mode, then select the files.',
+              ),
               const SizedBox(height: 12),
               DropdownButtonFormField<TransportMode>(
                 initialValue: selectedMode,
@@ -888,8 +981,10 @@ class _SageSendAppState extends State<SageSendApp> {
           _client.requestPairCode(code, pairingMode: mode);
         },
         onUnpairPeer: (peerId) => _client.unpairPeer(peerId),
-        onSelectTarget: (peerId) =>
-            setState(() => _selectedTargetIds = [peerId]),
+        onSelectTarget: (peerId) => setState(() {
+          _selectedIndex = 0;
+          _selectedTargetIds = [peerId];
+        }),
         onUpdateCoordinatorUrl: _updateCoordinatorUrl,
         onScanQr: _handleScannedPairQr,
         showQrScanner: !kIsWeb && (Platform.isAndroid || Platform.isIOS),
@@ -914,9 +1009,10 @@ class _SageSendAppState extends State<SageSendApp> {
         myHotspot: _myHotspot,
         sharedHotspots: _sharedHotspots,
         isSharingOwn: _sharedHotspots.any((h) => h.ownerPeerId == _deviceId),
-        onSaveAndShare: (config) {
+        onSaveAndShare: (config) async {
+          await _client.publishHotspot(config);
+          if (!mounted || !sheetCtx.mounted) return;
           setState(() => _myHotspot = config);
-          _client.publishHotspot(config);
         },
         onStopSharing: () => _client.clearHotspot(_deviceId),
         onConnectToHotspot: (hotspot) async {
@@ -930,27 +1026,6 @@ class _SageSendAppState extends State<SageSendApp> {
           if (hotspot.ownerPeerId != null && hotspot.ownerPeerId != _deviceId) {
             setState(() => _selectedTargetIds = [hotspot.ownerPeerId!]);
           }
-        },
-        onStartHotspotSend: (config, profile,
-            {required encrypt, required bundleAsZip}) {
-          setState(() {
-            _transport = profile;
-            _myHotspot = config;
-          });
-          _client.updatePresence(
-            name: _deviceName,
-            transport: profile,
-            visibility: _visibility,
-          );
-          _client.publishHotspot(config);
-          Navigator.of(sheetCtx).pop();
-          _hotspotSendController.add(
-            HotspotSendCommand(
-              profile: profile,
-              encrypt: encrypt,
-              bundleAsZip: bundleAsZip,
-            ),
-          );
         },
       ),
     );

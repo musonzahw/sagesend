@@ -37,7 +37,7 @@ import { IncomingOfferModal } from './components/IncomingOfferModal';
 import { PairDeviceModal } from './components/PairDeviceModal';
 import { IncomingPairModal } from './components/IncomingPairModal';
 import { MediaPreviewModal, PreviewTarget } from './components/MediaPreviewModal';
-import { CustomHotspotModal, generateHotspotPassphrase } from './components/CustomHotspotModal';
+import { CustomHotspotModal } from './components/CustomHotspotModal';
 
 interface PendingOutgoingBatch {
   offerId: string;
@@ -69,22 +69,19 @@ const HOTSPOT_STORAGE_KEY = 'sagesend_custom_hotspot_v1';
 
 function loadSavedHotspot(): CustomHotspotConfig {
   const fallback: CustomHotspotConfig = {
-    ssid: 'SageSend-Studio',
-    password: generateHotspotPassphrase(10),
+    ssid: '',
+    password: '',
     security: 'WPA',
     hidden: false,
     band: '5GHz',
-    hostIp: '192.168.43.1:2001',
+    hostIp: '',
   };
   if (typeof window === 'undefined') return fallback;
   try {
     const raw = window.localStorage.getItem(HOTSPOT_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<CustomHotspotConfig>;
-    let hostIp = parsed.hostIp || fallback.hostIp;
-    if (hostIp === '192.168.43.1:3000') hostIp = '192.168.43.1:2001';
-    if (hostIp === '172.20.10.1:3000') hostIp = '172.20.10.1:2006';
-    if (hostIp === '192.168.137.1:3000') hostIp = '192.168.137.1:2024';
+    const hostIp = parsed.hostIp || fallback.hostIp;
     return {
       ...fallback,
       ...parsed,
@@ -695,6 +692,7 @@ export default function App() {
               fromPlatform: msg.fromPlatform || 'Web',
               fromPairCode: msg.fromPairCode || '000000',
               pairingMode: (msg.pairingMode || 'qr-code') as PairingMode,
+              linkKey: String(msg.linkKey || ''),
             });
             return;
           }
@@ -702,20 +700,28 @@ export default function App() {
           if (msg.type === 'pair:pending') {
             setPairFeedback({
               tone: 'neutral',
-              text: `Waiting for ${msg.targetName} to confirm pairing...`,
+              text: `Waiting for ${msg.targetName} to confirm. Shared key: ${msg.linkKey || '—'}.`,
             });
             return;
           }
 
           if (msg.type === 'pair:established') {
             playChime('pair', chimeRef.current);
+            const noticeText = `Connected to ${msg.peerName}. Shared key: ${msg.linkKey || '—'}.`;
             setPairFeedback({
               tone: 'success',
-              text: `Paired with ${msg.peerName}. Selected as active target.`,
+              text: noticeText,
             });
             if (msg.peerId) {
               setSelectedTargetIds([msg.peerId]);
             }
+            setActiveNav('transfer');
+            setPairModalOpen(false);
+            window.setTimeout(() => {
+              setPairFeedback((current) =>
+                current?.text === noticeText ? null : current
+              );
+            }, 8000);
             return;
           }
 
@@ -1236,16 +1242,48 @@ export default function App() {
       setPairFeedback({ tone: 'error', text: 'Cannot pair a device with its own code.' });
       return;
     }
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'pair:request',
-          targetPairCode: code,
-          pairingMode: mode,
-          autoPair: false,
-        })
-      );
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      setPairFeedback({
+        tone: 'error',
+        text: 'Not connected to the SageSend coordinator. Join the same hotspot and retry.',
+      });
+      return;
     }
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'pair:request',
+        targetPairCode: code,
+        pairingMode: mode,
+        autoPair: false,
+      })
+    );
+  };
+
+  const handleRadarPeerTap = (peer: PeerDevice) => {
+    if (peer.isPaired) {
+      setSelectedTargetIds([peer.id]);
+      setActiveNav('transfer');
+      return;
+    }
+    if (!wsConnected) {
+      setPairFeedback({
+        tone: 'error',
+        text: 'Waiting for the desktop coordinator. Join the same hotspot and try again.',
+      });
+      setPairModalOpen(true);
+      return;
+    }
+    if (!/^\d{6}$/.test(peer.pairCode)) {
+      setPairFeedback({
+        tone: 'error',
+        text: 'This device has no valid pairing code. Reconnect and try again.',
+      });
+      return;
+    }
+
+    setPairFeedback(null);
+    setPairModalOpen(true);
+    handleSubmitPairCode(peer.pairCode, 'hotspot-lan');
   };
 
   const handleAcceptPair = (req: IncomingPairRequest) => {
@@ -1293,42 +1331,39 @@ export default function App() {
       ownerName: localDevice.name,
       pairCode: localDevice.pairCode,
     };
+    const response = await fetch('/api/hotspot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(normalized),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        typeof result?.error === 'string'
+          ? result.error
+          : `Hotspot profile could not be published (HTTP ${response.status}).`,
+      );
+    }
+
     setCustomHotspot(normalized);
     try {
       window.localStorage.setItem(HOTSPOT_STORAGE_KEY, JSON.stringify(normalized));
     } catch {
       // Ignore quota errors
     }
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'hotspot:publish',
-          hotspot: normalized,
-        })
-      );
-    } else {
-      try {
-        await fetch('/api/hotspot', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(normalized),
-        });
-      } catch {
-        // Ignore transient error
-      }
-    }
+    await fetchHotspots();
   };
 
   const handleStopSharingHotspot = async () => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'hotspot:clear' }));
     } else {
-      try {
-        await fetch(`/api/hotspot/${encodeURIComponent(localDevice.id)}`, {
-          method: 'DELETE',
-        });
-      } catch {
-        // Ignore
+      const response = await fetch(
+        `/api/hotspot/${encodeURIComponent(localDevice.id)}`,
+        { method: 'DELETE' }
+      );
+      if (!response.ok) {
+        throw new Error(`Could not stop sharing the Wi-Fi profile (HTTP ${response.status}).`);
       }
     }
   };
@@ -1345,46 +1380,6 @@ export default function App() {
       tone: 'neutral',
       text: `Wi-Fi details copied for ${hotspot.ssid}. Join it in system Wi-Fi settings first, then tap the device on Radar to request pairing.`,
     });
-  };
-
-  const handleStartHotspotSend = async (
-    config: CustomHotspotConfig,
-    profile: TransportMode,
-    options: { encrypt: boolean; bundleAsZip: boolean },
-    pickedFiles?: FileList
-  ) => {
-    handleUpdateLocalDevice({ transport: profile });
-    await handleSaveAndShareHotspot({
-      ...config,
-      sendingProfile: profile,
-      phoneHotspotActive: true,
-    });
-    setHotspotModalOpen(false);
-
-    const transferOpts: TransferStartOptions = {
-      pin: '',
-      maxDownloads: 10,
-      expiresInMinutes: 60,
-      encrypt: options.encrypt,
-      passphrase: localDevice.pairCode,
-      bundleAsZip: options.bundleAsZip,
-    };
-
-    if (pickedFiles && pickedFiles.length > 0) {
-      const files = Array.from(pickedFiles);
-      const wrapped: QueuedFile[] = files.map((file) => ({
-        id: crypto.randomUUID(),
-        file,
-        name: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-        size: file.size,
-        type: file.type || 'application/octet-stream',
-      }));
-      await launchFiles(wrapped, transferOpts);
-    } else if (queuedFiles.length > 0) {
-      const filesToSend = [...queuedFiles];
-      setQueuedFiles([]);
-      await launchFiles(filesToSend, transferOpts);
-    }
   };
 
   const handleRevokeLink = async (token: string) => {
@@ -1636,6 +1631,7 @@ export default function App() {
             isSharingHotspot={sharedHotspots.some((h) => h.ownerPeerId === localDevice.id)}
             peers={peers}
             selectedTargetIds={selectedTargetIds}
+            onPeerTap={handleRadarPeerTap}
             onToggleTarget={handleToggleTarget}
             queuedFiles={queuedFiles}
             onAddFiles={handleAddFiles}
@@ -1693,26 +1689,34 @@ export default function App() {
         {activeNav === 'blueprint' && <StackBlueprintView />}
       </main>
 
+      {!pairModalOpen && pairFeedback?.tone === 'success' && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-[#D5CFC2] bg-[#FAF8F3] px-4 py-3 text-xs text-[#111110] shadow-lg dark:border-[#262624] dark:bg-[#0A0A0A] dark:text-[#F5F1E8]"
+        >
+          {pairFeedback.text}
+        </div>
+      )}
+
       <PairDeviceModal
         open={pairModalOpen}
         isDark={isDark}
         localPairCode={localDevice.pairCode}
         localDeviceName={localDevice.name}
-        customHotspot={customHotspot}
         networkInfo={networkInfo}
         coordinatorConnected={wsConnected}
         onlinePeers={peers.filter((p) => p.id !== localDevice.id && !p.isPaired)}
         pairedPeers={peers.filter((p) => p.id !== localDevice.id && p.isPaired)}
         pairFeedback={pairFeedback}
         onClose={() => setPairModalOpen(false)}
-        onOpenCustomHotspot={() => {
-          setPairModalOpen(false);
-          setHotspotModalOpen(true);
-        }}
         onRegenerateCode={handleRegeneratePairCode}
         onSubmitPairCode={handleSubmitPairCode}
         onUnpairPeer={handleUnpairPeer}
-        onSelectTarget={(peerId) => setSelectedTargetIds([peerId])}
+        onSelectTarget={(peerId) => {
+          setSelectedTargetIds([peerId]);
+          setPairModalOpen(false);
+          setActiveNav('transfer');
+        }}
       />
 
       <CustomHotspotModal
@@ -1720,16 +1724,13 @@ export default function App() {
         isDark={isDark}
         localDevice={localDevice}
         activeTransport={localDevice.transport}
-        queuedFilesCount={queuedFiles.length}
         myHotspot={customHotspot}
         sharedHotspots={sharedHotspots}
         isSharingOwn={sharedHotspots.some((h) => h.ownerPeerId === localDevice.id)}
-        networkInfo={networkInfo}
         onClose={() => setHotspotModalOpen(false)}
         onSaveAndShare={handleSaveAndShareHotspot}
         onStopSharing={handleStopSharingHotspot}
         onConnectToHotspot={handleConnectToHotspot}
-        onStartHotspotSend={handleStartHotspotSend}
       />
 
       <IncomingPairModal

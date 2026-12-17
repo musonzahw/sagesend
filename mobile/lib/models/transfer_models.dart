@@ -1,8 +1,12 @@
 enum TransportMode {
-  lanWifi('Private LAN', 'QUIC + Direct TCP · 8 MB chunks', 8 * 1024 * 1024, 'lan-wifi'),
-  wifiHttp('Wi-Fi HTTP URL', 'HTTP/1.1 Range · 4 MB chunks', 4 * 1024 * 1024, 'wifi-http'),
-  bluetooth('Bluetooth Mode', 'BLE GATT + Wi-Fi Handoff · 512 KB', 512 * 1024, 'bluetooth'),
-  hybrid('Hybrid Bond', 'Parallel LAN + HTTP · 12 MB chunks', 12 * 1024 * 1024, 'hybrid');
+  lanWifi('Private LAN', 'QUIC + Direct TCP · 8 MB chunks', 8 * 1024 * 1024,
+      'lan-wifi'),
+  wifiHttp('Wi-Fi HTTP URL', 'HTTP/1.1 Range · 4 MB chunks', 4 * 1024 * 1024,
+      'wifi-http'),
+  bluetooth('Bluetooth Mode', 'BLE GATT + Wi-Fi Handoff · 512 KB', 512 * 1024,
+      'bluetooth'),
+  hybrid('Hybrid Bond', 'Parallel LAN + HTTP · 12 MB chunks', 12 * 1024 * 1024,
+      'hybrid');
 
   const TransportMode(this.label, this.protocol, this.chunkBytes, this.wireId);
   final String label;
@@ -77,6 +81,7 @@ class IncomingPairRequest {
     required this.fromPlatform,
     required this.fromPairCode,
     this.pairingMode = PairingMode.qrCode,
+    this.linkKey = '',
   });
 
   final String requestId;
@@ -85,6 +90,7 @@ class IncomingPairRequest {
   final String fromPlatform;
   final String fromPairCode;
   final PairingMode pairingMode;
+  final String linkKey;
 }
 
 class TransferTask {
@@ -118,7 +124,8 @@ class TransferTask {
   final String? httpUrl;
   final String? sha256;
 
-  double get progress => totalBytes == 0 ? 0 : (transferredBytes / totalBytes).clamp(0.0, 1.0);
+  double get progress =>
+      totalBytes == 0 ? 0 : (transferredBytes / totalBytes).clamp(0.0, 1.0);
 }
 
 class ShareLinkItem {
@@ -253,7 +260,8 @@ class CustomHotspotConfig {
       input.replaceAllMapped(RegExp(r'([\\;,:"])'), (m) => '\\${m[1]}');
 
   String get wifiQrPayload {
-    final safeSsid = _escapeWifi(ssid.trim().isEmpty ? 'SageSend-Direct' : ssid.trim());
+    final safeSsid =
+        _escapeWifi(ssid.trim().isEmpty ? 'SageSend-Direct' : ssid.trim());
     final hiddenFlag = hidden ? 'H:true;' : '';
     if (security == HotspotSecurity.nopass) {
       return 'WIFI:T:nopass;S:$safeSsid;$hiddenFlag;';
@@ -292,4 +300,3 @@ class CustomHotspotConfig {
     );
   }
 }
-

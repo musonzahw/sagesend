@@ -1,17 +1,24 @@
 class PairingQrData {
-  const PairingQrData({required this.code, this.serverUrl});
+  const PairingQrData({required this.code, this.serverUrls = const []});
 
   final String code;
-  final String? serverUrl;
+  final List<String> serverUrls;
+
+  String? get serverUrl => serverUrls.isEmpty ? null : serverUrls.first;
 }
 
 class PairingQr {
   static String build({
     required String serverUrl,
     required String pairCode,
+    Iterable<String>? serverUrls,
   }) {
-    final coordinatorUrl = _coordinatorOrigin(serverUrl);
-    if (coordinatorUrl == null || !RegExp(r'^\d{6}$').hasMatch(pairCode)) {
+    final coordinatorUrls = (serverUrls ?? [serverUrl])
+        .map(_coordinatorOrigin)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    if (!RegExp(r'^\d{6}$').hasMatch(pairCode)) {
       return pairCode;
     }
 
@@ -19,7 +26,7 @@ class PairingQr {
       scheme: 'sagesend',
       host: 'pair',
       queryParameters: {
-        'server': coordinatorUrl,
+        if (coordinatorUrls.isNotEmpty) 'server': coordinatorUrls,
         'code': pairCode,
       },
     ).toString();
@@ -37,10 +44,14 @@ class PairingQr {
     if (uri.scheme == 'sagesend' && uri.host == 'pair') {
       final code = uri.queryParameters['code'] ?? '';
       if (!RegExp(r'^\d{6}$').hasMatch(code)) return null;
-      final server = uri.queryParameters['server'];
       return PairingQrData(
         code: code,
-        serverUrl: server == null ? null : _coordinatorOrigin(server),
+        serverUrls: uri.queryParametersAll['server']
+                ?.map(_coordinatorOrigin)
+                .whereType<String>()
+                .toSet()
+                .toList() ??
+            const [],
       );
     }
 
@@ -48,7 +59,9 @@ class PairingQr {
     if (!RegExp(r'^\d{6}$').hasMatch(code)) return null;
     return PairingQrData(
       code: code,
-      serverUrl: _coordinatorOrigin(value),
+      serverUrls: [
+        if (_coordinatorOrigin(value) case final server?) server,
+      ],
     );
   }
 
@@ -63,12 +76,13 @@ class PairingQr {
         uri.host == '::1') {
       return null;
     }
-    if (_isLegacyGateway(uri.host, uri.port)) return null;
+    final port = uri.hasPort ? uri.port : 3000;
+    if (_isLegacyGateway(uri.host, port)) return null;
 
     return Uri(
       scheme: uri.scheme,
       host: uri.host,
-      port: uri.hasPort ? uri.port : null,
+      port: port,
     ).toString();
   }
 

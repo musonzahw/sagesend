@@ -85,6 +85,7 @@ interface RadarWorkspaceProps {
   isSharingHotspot?: boolean;
   peers: PeerDevice[];
   selectedTargetIds: string[];
+  onPeerTap: (peer: PeerDevice) => void;
   onToggleTarget: (targetId: string) => void;
   queuedFiles: QueuedFile[];
   onAddFiles: (files: FileList | File[]) => void;
@@ -134,6 +135,7 @@ export function RadarWorkspace({
   isSharingHotspot = false,
   peers,
   selectedTargetIds,
+  onPeerTap,
   onToggleTarget,
   queuedFiles,
   onAddFiles,
@@ -741,7 +743,7 @@ export function RadarWorkspace({
                     y: { duration: 3.2 + (idx % 3) * 0.6, repeat: Infinity, ease: 'easeInOut' },
                   }}
                   whileTap={{ scale: 0.94 }}
-                  onClick={() => onToggleTarget(peer.id)}
+                  onClick={() => onPeerTap(peer)}
                   className={`absolute z-20 flex flex-col items-center gap-1 p-2 rounded-xl border transition-colors cursor-pointer ${
                     selected
                       ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8] shadow-md'
@@ -826,7 +828,9 @@ export function RadarWorkspace({
                   <button
                     key={peer.id}
                     type="button"
-                    onClick={() => onToggleTarget(peer.id)}
+                    onClick={() =>
+                      peer.isPaired ? onToggleTarget(peer.id) : onPeerTap(peer)
+                    }
                     className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       selected
                         ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'

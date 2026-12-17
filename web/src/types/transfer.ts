@@ -24,6 +24,7 @@ export interface IncomingPairRequest {
   fromPlatform: PlatformKind;
   fromPairCode: string;
   pairingMode: PairingMode;
+  linkKey: string;
 }
 
 export interface QueuedFile {

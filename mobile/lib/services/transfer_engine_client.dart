@@ -29,7 +29,31 @@ class TransferEngineClient {
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       trimmed = 'http://$trimmed';
     }
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null && parsed.hasAuthority && !parsed.hasPort) {
+      trimmed = parsed.replace(port: 3000).toString();
+    }
     coordinatorBaseUrl = trimmed;
+  }
+
+  Future<String?> findReachableCoordinator(Iterable<String> urls) async {
+    for (final url in urls) {
+      try {
+        final response = await http
+            .get(Uri.parse('$url/api/network-info'))
+            .timeout(const Duration(seconds: 2));
+        if (response.statusCode != 200) continue;
+        final payload = jsonDecode(response.body);
+        if (payload is Map<String, dynamic> &&
+            payload['port'] is int &&
+            payload['lanUrls'] is List) {
+          return url;
+        }
+      } on Exception {
+        continue;
+      }
+    }
+    return null;
   }
 
   Stream<Map<String, dynamic>> connectSignaling({
@@ -133,30 +157,29 @@ class TransferEngineClient {
   }
 
   Future<void> publishHotspot(CustomHotspotConfig config) async {
-    if (_channel != null) {
-      _channel!.sink.add(jsonEncode({
-        'type': 'hotspot:publish',
-        'hotspot': config.toJson(),
-      }));
-    }
-    try {
-      await http.post(
-        Uri.parse('$coordinatorBaseUrl/api/hotspot'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(config.toJson()),
+    final response = await http
+        .post(
+          Uri.parse('$coordinatorBaseUrl/api/hotspot'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(config.toJson()),
+        )
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        'Could not publish hotspot profile (HTTP ${response.statusCode}): '
+        '${response.body}',
       );
-    } catch (_) {
-      // Ignore if offline local-only mode
     }
   }
 
   Future<void> clearHotspot(String ownerPeerId) async {
-    _channel?.sink.add(jsonEncode({'type': 'hotspot:clear'}));
-    try {
-      await http
-          .delete(Uri.parse('$coordinatorBaseUrl/api/hotspot/$ownerPeerId'));
-    } catch (_) {
-      // Ignore transient network errors
+    final response = await http
+        .delete(Uri.parse('$coordinatorBaseUrl/api/hotspot/$ownerPeerId'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+        'Could not remove hotspot profile (HTTP ${response.statusCode}).',
+      );
     }
   }
 

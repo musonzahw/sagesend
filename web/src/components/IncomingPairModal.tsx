@@ -35,17 +35,17 @@ export function IncomingPairModal({ request, onAccept, onDecline }: IncomingPair
               Pair with {request.fromName}?
             </h3>
             <p className="text-xs text-[#6B675E] dark:text-[#9A958B]">
-              Pairing lets this device discover you even in Contacts-Only mode and send direct drops.
+              Confirm that both devices show the same randomly generated key, then approve the connection.
             </p>
           </div>
 
           <div className="flex items-center justify-between p-3 rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000]">
             <div className="flex items-center gap-2 text-xs text-[#6B675E] dark:text-[#9A958B]">
               <ShieldCheck className="w-4 h-4 text-[#111110] dark:text-[#F5F1E8]" />
-              <span>Requester Pair Code</span>
+              <span>Shared connection key</span>
             </div>
             <span className="font-mono-tabular text-sm font-semibold tracking-widest text-[#111110] dark:text-[#F5F1E8]">
-              {request.fromPairCode.slice(0, 3)} {request.fromPairCode.slice(3)}
+              {request.linkKey.slice(0, 3)} {request.linkKey.slice(3)}
             </span>
           </div>
 

@@ -54,7 +54,7 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
   final _codeCtrl = TextEditingController();
   late final TextEditingController _serverCtrl;
   late String _connectedServerUrl;
-  PairingMode _mode = PairingMode.qrCode;
+  PairingMode _mode = PairingMode.hotspotLan;
   bool _bleScanning = false;
   bool _scanHandled = false;
 
@@ -136,7 +136,12 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
     final pairUrl = PairingQr.build(
       serverUrl: serverUrl,
       pairCode: widget.localPairCode,
+      serverUrls: [
+        ...widget.nearbyCoordinators.map((coordinator) => coordinator.baseUrl),
+        _connectedServerUrl,
+      ],
     );
+    final qrIncludesCoordinator = pairUrl != widget.localPairCode;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -154,7 +159,7 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Pair Sender & Receiver',
+                  'Connect devices',
                   style: theme.textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
@@ -165,243 +170,12 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
               ],
             ),
             Text(
-              'Choose QR & Code, Bluetooth proximity, or Private Hotspot LAN pairing.',
+              'Turn on the phone hotspot, join it from the desktop, then open SageSend on both devices. Discovery and connection happen automatically.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withAlpha(178),
               ),
             ),
             const SizedBox(height: 14),
-
-            // Pairing Mode Selector
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<PairingMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: PairingMode.qrCode,
-                    icon: Icon(Icons.qr_code_2, size: 16),
-                    label: Text('QR & Code'),
-                  ),
-                  ButtonSegment(
-                    value: PairingMode.bluetooth,
-                    icon: Icon(Icons.bluetooth, size: 16),
-                    label: Text('Bluetooth'),
-                  ),
-                  ButtonSegment(
-                    value: PairingMode.hotspotLan,
-                    icon: Icon(Icons.wifi_tethering, size: 16),
-                    label: Text('Hotspot LAN'),
-                  ),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            if (_mode == PairingMode.bluetooth)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: theme.scaffoldBackgroundColor,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'BLE Proximity Passkey (${widget.localDeviceName})',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              formatted,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 3,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: widget.onRegenerateCode,
-                              icon: const Icon(Icons.refresh, size: 16),
-                              label: const Text('New Key'),
-                            ),
-                            FilledButton.icon(
-                              onPressed: () =>
-                                  setState(() => _bleScanning = !_bleScanning),
-                              icon: const Icon(Icons.bluetooth_searching,
-                                  size: 16),
-                              label: Text(
-                                  _bleScanning ? 'Scanning BLE' : 'Scan BLE'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _bleScanning
-                          ? 'Advertising BLE GATT proximity beacon via local peer discovery.'
-                          : 'Tap Scan BLE to discover nearby Bluetooth devices and verify the 6-digit passkey.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withAlpha(178),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: theme.scaffoldBackgroundColor,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: theme.dividerColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_mode == PairingMode.hotspotLan) ...[
-                      Text(
-                        'Join the active phone hotspot from Wi-Fi settings first. '
-                        'The pairing QR connects to the SageSend service at $serverUrl '
-                        '(not the hotspot gateway).',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Wrap(
-                      spacing: 16,
-                      runSpacing: 14,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        QrImageView(
-                          data: pairUrl,
-                          size: 112,
-                          eyeStyle: QrEyeStyle(
-                            eyeShape: QrEyeShape.square,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                          dataModuleStyle: QrDataModuleStyle(
-                            dataModuleShape: QrDataModuleShape.square,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${widget.localDeviceName} ${_mode == PairingMode.hotspotLan ? "hotspot code" : "code"}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              formatted,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 3,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: () => Clipboard.setData(
-                                      ClipboardData(
-                                          text: widget.localPairCode)),
-                                  icon: const Icon(Icons.copy, size: 14),
-                                  label: const Text('Copy Code'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () => Clipboard.setData(
-                                      ClipboardData(text: pairUrl)),
-                                  icon: const Icon(Icons.link, size: 14),
-                                  label: const Text('Copy Link'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: widget.onRegenerateCode,
-                                  icon: const Icon(Icons.refresh, size: 14),
-                                  label: const Text('New Key'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 18),
-
-            // Enter Partner Code
-            Text(
-              _mode == PairingMode.bluetooth
-                  ? 'Enter nearby device\'s 6-digit BLE passkey'
-                  : _mode == PairingMode.hotspotLan
-                      ? 'Enter hotspot peer\'s 6-digit code'
-                      : 'Enter another device\'s 6-digit code',
-              style: theme.textTheme.labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _codeCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: InputDecoration(
-                      counterText: '',
-                      hintText: 'Enter 6-digit key',
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-                if (widget.showQrScanner) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: _openQrScanner,
-                    icon: const Icon(Icons.qr_code_scanner, size: 16),
-                    label: const Text('Scan QR'),
-                  ),
-                ],
-                const SizedBox(width: 10),
-                FilledButton(
-                  onPressed: () {
-                    final digits = _codeCtrl.text.replaceAll(RegExp(r'\D'), '');
-                    if (digits.length == 6) {
-                      widget.onSubmitCode(digits, _mode);
-                      _codeCtrl.clear();
-                    }
-                  },
-                  child: const Text('Pair Device'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-
-            // Coordinator / Relay Server URL
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -425,145 +199,410 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
                   Expanded(
                     child: Text(
                       widget.coordinatorConnected
-                          ? 'Connected to the SageSend network. Devices below are online now.'
-                          : 'Not connected yet. Discover a desktop below or enter its LAN address.',
+                          ? 'Connected to the SageSend desktop. Devices on the same hotspot will appear below and in Radar.'
+                          : widget.nearbyCoordinators.isNotEmpty
+                              ? 'Found ${widget.nearbyCoordinators.first.name}. Connecting automatically…'
+                              : 'Waiting for the desktop. Join the phone hotspot from the desktop; SageSend will connect automatically.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
                 ],
               ),
             ),
-            if (widget.nearbyCoordinators.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Nearby SageSend desktops',
-                style: theme.textTheme.labelLarge
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              for (final coordinator in widget.nearbyCoordinators)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: theme.scaffoldBackgroundColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: theme.dividerColor),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.computer, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
+            const SizedBox(height: 8),
+
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title:
+                  const Text('Manual pairing fallback (QR, code, or server)'),
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<PairingMode>(
+                        segments: const [
+                          ButtonSegment(
+                            value: PairingMode.qrCode,
+                            icon: Icon(Icons.qr_code_2, size: 16),
+                            label: Text('QR & Code'),
+                          ),
+                          ButtonSegment(
+                            value: PairingMode.bluetooth,
+                            icon: Icon(Icons.bluetooth, size: 16),
+                            label: Text('Bluetooth'),
+                          ),
+                          ButtonSegment(
+                            value: PairingMode.hotspotLan,
+                            icon: Icon(Icons.wifi_tethering, size: 16),
+                            label: Text('Hotspot LAN'),
+                          ),
+                        ],
+                        selected: {_mode},
+                        onSelectionChanged: (s) =>
+                            setState(() => _mode = s.first),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    if (_mode == PairingMode.bluetooth)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: theme.scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: theme.dividerColor),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'BLE Proximity Passkey (${widget.localDeviceName})',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      formatted,
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: widget.onRegenerateCode,
+                                      icon: const Icon(Icons.refresh, size: 16),
+                                      label: const Text('New Key'),
+                                    ),
+                                    FilledButton.icon(
+                                      onPressed: () => setState(
+                                          () => _bleScanning = !_bleScanning),
+                                      icon: const Icon(
+                                          Icons.bluetooth_searching,
+                                          size: 16),
+                                      label: Text(_bleScanning
+                                          ? 'Scanning BLE'
+                                          : 'Scan BLE'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
                             Text(
-                              coordinator.name,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                              _bleScanning
+                                  ? 'Advertising BLE GATT proximity beacon via local peer discovery.'
+                                  : 'Tap Scan BLE to discover nearby Bluetooth devices and verify the 6-digit passkey.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color:
+                                    theme.colorScheme.onSurface.withAlpha(178),
                               ),
                             ),
-                            Text(
-                              '${coordinator.address}:${coordinator.port}',
-                              style: theme.textTheme.bodySmall,
+                          ],
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: theme.scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: theme.dividerColor),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_mode == PairingMode.hotspotLan) ...[
+                              Text(
+                                'Join the active phone hotspot from Wi-Fi settings first. '
+                                'The pairing QR connects to the SageSend service at $serverUrl '
+                                '(not the hotspot gateway).',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            if (!qrIncludesCoordinator) ...[
+                              Text(
+                                'This QR contains only your code. Connect to the desktop first, or scan the desktop QR to connect automatically.',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            Wrap(
+                              spacing: 16,
+                              runSpacing: 14,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                QrImageView(
+                                  data: pairUrl,
+                                  size: 112,
+                                  eyeStyle: QrEyeStyle(
+                                    eyeShape: QrEyeShape.square,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                  dataModuleStyle: QrDataModuleStyle(
+                                    dataModuleShape: QrDataModuleShape.square,
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${widget.localDeviceName} ${_mode == PairingMode.hotspotLan ? "hotspot code" : "code"}',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      formatted,
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 3,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => Clipboard.setData(
+                                              ClipboardData(
+                                                  text: widget.localPairCode)),
+                                          icon:
+                                              const Icon(Icons.copy, size: 14),
+                                          label: const Text('Copy Code'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: () => Clipboard.setData(
+                                              ClipboardData(text: pairUrl)),
+                                          icon:
+                                              const Icon(Icons.link, size: 14),
+                                          label: const Text('Copy Link'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: widget.onRegenerateCode,
+                                          icon: const Icon(Icons.refresh,
+                                              size: 14),
+                                          label: const Text('New Key'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
-                      TextButton(
-                        onPressed: () {
-                          _serverCtrl.text = coordinator.baseUrl;
-                          setState(
-                              () => _connectedServerUrl = coordinator.baseUrl);
-                          widget.onUpdateCoordinatorUrl(coordinator.baseUrl);
-                        },
-                        child: Text(
-                          _connectedServerUrl == coordinator.baseUrl &&
-                                  widget.coordinatorConnected
-                              ? 'Connected'
-                              : 'Connect',
+                    const SizedBox(height: 18),
+
+                    // Enter Partner Code
+                    Text(
+                      _mode == PairingMode.bluetooth
+                          ? 'Enter nearby device\'s 6-digit BLE passkey'
+                          : _mode == PairingMode.hotspotLan
+                              ? 'Enter hotspot peer\'s 6-digit code'
+                              : 'Enter another device\'s 6-digit code',
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _codeCtrl,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            decoration: InputDecoration(
+                              counterText: '',
+                              hintText: 'Enter 6-digit key',
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                        if (widget.showQrScanner) ...[
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: _openQrScanner,
+                            icon: const Icon(Icons.qr_code_scanner, size: 16),
+                            label: const Text('Scan QR'),
+                          ),
+                        ],
+                        const SizedBox(width: 10),
+                        FilledButton(
+                          onPressed: () {
+                            final digits =
+                                _codeCtrl.text.replaceAll(RegExp(r'\D'), '');
+                            if (digits.length == 6) {
+                              widget.onSubmitCode(digits, _mode);
+                              _codeCtrl.clear();
+                            }
+                          },
+                          child: const Text('Pair Device'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+
+                    if (widget.nearbyCoordinators.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Nearby SageSend desktops',
+                        style: theme.textTheme.labelLarge
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      for (final coordinator in widget.nearbyCoordinators)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: theme.scaffoldBackgroundColor,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: theme.dividerColor),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.computer, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      coordinator.name,
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${coordinator.address}:${coordinator.port}',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _serverCtrl.text = coordinator.baseUrl;
+                                  setState(() => _connectedServerUrl =
+                                      coordinator.baseUrl);
+                                  widget.onUpdateCoordinatorUrl(
+                                      coordinator.baseUrl);
+                                },
+                                child: Text(
+                                  _connectedServerUrl == coordinator.baseUrl &&
+                                          widget.coordinatorConnected
+                                      ? 'Connected'
+                                      : 'Connect',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ] else if (!widget.coordinatorConnected) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.discoveryError ??
+                            'Searching for the SageSend desktop. Keep the phone hotspot on and connect the desktop to that Wi-Fi.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withAlpha(178),
                         ),
                       ),
                     ],
-                  ),
-                ),
-            ] else if (!widget.coordinatorConnected) ...[
-              const SizedBox(height: 8),
-              Text(
-                widget.discoveryError ??
-                    'Searching for SageSend desktops. Keep both devices on the same Wi-Fi or hotspot. If none appear, check the desktop firewall or enter its LAN address below.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withAlpha(178),
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Text(
-              'Manual server address',
-              style: theme.textTheme.labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _serverCtrl,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'http://10.0.2.2:3000',
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Manual server address',
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  onPressed: () {
-                    final entered = _serverCtrl.text.trim();
-                    setState(() {
-                      _connectedServerUrl = entered.startsWith('http://') ||
-                              entered.startsWith('https://')
-                          ? entered
-                          : 'http://$entered';
-                    });
-                    widget.onUpdateCoordinatorUrl(entered);
-                  },
-                  child: const Text('Connect'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _serverCtrl,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: 'http://10.0.2.2:3000',
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton(
+                          onPressed: () {
+                            final entered = _serverCtrl.text.trim();
+                            setState(() {
+                              _connectedServerUrl =
+                                  entered.startsWith('http://') ||
+                                          entered.startsWith('https://')
+                                      ? entered
+                                      : 'http://$entered';
+                            });
+                            widget.onUpdateCoordinatorUrl(entered);
+                          },
+                          child: const Text('Connect'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'For phone-to-PC transfers and hotspot pings, connect to the desktop LAN address shown in its Pair Devices window. Do not use 127.0.0.1 on a physical phone.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurface.withAlpha(178),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          label: const Text('Emulator · 10.0.2.2:3000'),
+                          onPressed: () {
+                            _serverCtrl.text = 'http://10.0.2.2:3000';
+                            widget.onUpdateCoordinatorUrl(_serverCtrl.text);
+                          },
+                        ),
+                        ActionChip(
+                          label: const Text('ADB Reverse · 127.0.0.1:3000'),
+                          onPressed: () {
+                            _serverCtrl.text = 'http://127.0.0.1:3000';
+                            widget.onUpdateCoordinatorUrl(_serverCtrl.text);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'For phone-to-PC transfers and hotspot pings, connect to the desktop LAN address shown in its Pair Devices window. Do not use 127.0.0.1 on a physical phone.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withAlpha(178),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  label: const Text('Emulator · 10.0.2.2:3000'),
-                  onPressed: () {
-                    _serverCtrl.text = 'http://10.0.2.2:3000';
-                    widget.onUpdateCoordinatorUrl(_serverCtrl.text);
-                  },
-                ),
-                ActionChip(
-                  label: const Text('ADB Reverse · 127.0.0.1:3000'),
-                  onPressed: () {
-                    _serverCtrl.text = 'http://127.0.0.1:3000';
-                    widget.onUpdateCoordinatorUrl(_serverCtrl.text);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
 
             Text(
               'Available devices to pair (${widget.onlinePeers.length})',
