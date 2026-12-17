@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -10,7 +11,10 @@ import 'screens/clipboard_beam_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/http_links_screen.dart';
 import 'screens/radar_home_screen.dart';
+import 'services/file_save_service.dart';
 import 'services/mobile_hotspot_service.dart';
+import 'services/nearby_device_discovery.dart';
+import 'services/pairing_qr.dart';
 import 'services/transfer_engine_client.dart';
 import 'theme/sagesend_theme.dart';
 import 'widgets/custom_hotspot_sheet.dart';
@@ -28,13 +32,18 @@ class SageSendApp extends StatefulWidget {
 }
 
 class _SageSendAppState extends State<SageSendApp> {
+  static const _nativeChannel = MethodChannel('com.sagesend/hotspot');
+  final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   ThemeMode _themeMode = ThemeMode.light;
   int _selectedIndex = 0;
   bool _chimeEnabled = true;
   final _client = TransferEngineClient();
-  final _hotspotSendController = StreamController<HotspotSendCommand>.broadcast();
+  final _discovery = NearbyDeviceDiscovery();
+  final _hotspotSendController =
+      StreamController<HotspotSendCommand>.broadcast();
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   StreamSubscription<HotspotSystemStatus>? _systemHotspotSub;
+  StreamSubscription<List<NearbyCoordinator>>? _discoverySub;
   ({String ssid, String hostIp, String ownerName})? _hotspotPingNotice;
 
   late final String _deviceId;
@@ -47,12 +56,29 @@ class _SageSendAppState extends State<SageSendApp> {
   List<String> _selectedTargetIds = ['http-vault'];
 
   List<PeerDevice> _peers = [];
+  List<NearbyCoordinator> _nearbyCoordinators = [];
   List<CustomHotspotConfig> _sharedHotspots = [];
+  String? _discoveryError;
+  bool _coordinatorConnected = false;
+  ({String text, bool isError})? _pairFeedback;
+  String? _pendingPairCode;
+  PairingMode _pendingPairingMode = PairingMode.qrCode;
+  String? _pendingSendPeerId;
   late CustomHotspotConfig _myHotspot;
   final List<TransferTask> _tasks = [];
   final List<ShareLinkItem> _links = [];
   final List<TransferHistoryEntry> _history = [];
   final List<ClipboardSnippet> _snippets = [];
+  final Queue<
+      ({
+        String url,
+        String fileName,
+        String sender,
+        int fileSize,
+        bool hasPin,
+        bool encrypted,
+      })> _incomingSaveQueue = Queue();
+  bool _isPromptingToSave = false;
 
   String _generatePairKey() {
     final rng = Random.secure();
@@ -62,8 +88,17 @@ class _SageSendAppState extends State<SageSendApp> {
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb && Platform.isAndroid) {
+      _nativeChannel.setMethodCallHandler((call) async {
+        if (call.method == 'deepLink' && call.arguments is String) {
+          await _handleScannedPairQr(call.arguments as String);
+        }
+      });
+      unawaited(_loadInitialPairLink());
+    }
     final rng = Random.secure();
-    _deviceId = 'ss-${DateTime.now().microsecondsSinceEpoch}-${rng.nextInt(999)}';
+    _deviceId =
+        'ss-${DateTime.now().microsecondsSinceEpoch}-${rng.nextInt(999)}';
     _platform = _detectPlatform();
     _deviceName = '$_platform-${100 + rng.nextInt(899)}';
     _pairCode = _generatePairKey();
@@ -75,6 +110,18 @@ class _SageSendAppState extends State<SageSendApp> {
       password: 'sage${100000 + rng.nextInt(899999)}',
       hostIp: _client.coordinatorHostAddress,
     );
+    _discoverySub = _discovery.devices.listen(
+      (devices) {
+        if (mounted) setState(() => _nearbyCoordinators = devices);
+      },
+      onError: (Object error) {
+        if (mounted) {
+          setState(
+              () => _discoveryError = 'Automatic discovery is unavailable.');
+        }
+      },
+    );
+    _startNearbyDiscovery();
     _initializeCoordinator();
     _systemHotspotSub = MobileHotspotService.watchSystemHotspot(
       fallbackSsid: _myHotspot.ssid,
@@ -113,6 +160,27 @@ class _SageSendAppState extends State<SageSendApp> {
         source: 'system-settings',
       );
     });
+  }
+
+  Future<void> _loadInitialPairLink() async {
+    final link =
+        await _nativeChannel.invokeMethod<String>('getInitialDeepLink');
+    if (link != null && mounted) await _handleScannedPairQr(link);
+  }
+
+  Future<void> _startNearbyDiscovery() async {
+    try {
+      await _discovery.start();
+    } on SocketException {
+      if (mounted) {
+        setState(() => _discoveryError = 'Automatic discovery is unavailable.');
+      }
+    } on UnsupportedError {
+      if (mounted) {
+        setState(() => _discoveryError =
+            'Automatic discovery is unavailable on this device.');
+      }
+    }
   }
 
   Future<void> _initializeCoordinator() async {
@@ -154,18 +222,58 @@ class _SageSendAppState extends State<SageSendApp> {
 
   void _connectSignaling() {
     _wsSub?.cancel();
+    if (_coordinatorConnected && mounted) {
+      setState(() => _coordinatorConnected = false);
+    } else {
+      _coordinatorConnected = false;
+    }
     _wsSub = _client
         .connectSignaling(
-          deviceId: _deviceId,
-          deviceName: _deviceName,
-          platform: _platform,
-          pairCode: _pairCode,
-          transport: _transport,
-          visibility: _visibility,
-        )
+      deviceId: _deviceId,
+      deviceName: _deviceName,
+      platform: _platform,
+      pairCode: _pairCode,
+      transport: _transport,
+      visibility: _visibility,
+    )
         .listen((msg) {
       final type = msg['type'] as String?;
-      if (type == 'peers:sync' && msg['peers'] is List) {
+      if (type == 'peer:registered') {
+        setState(() => _coordinatorConnected = true);
+        final pendingPairCode = _pendingPairCode;
+        if (pendingPairCode != null) {
+          _pendingPairCode = null;
+          _client.requestPairCode(
+            pendingPairCode,
+            pairingMode: _pendingPairingMode,
+          );
+          setState(() {
+            _pairFeedback = (
+              text: 'Pairing request sent. Approve it on the other device.',
+              isError: false,
+            );
+          });
+        }
+      } else if (type == 'connection:error') {
+        setState(() => _coordinatorConnected = false);
+      } else if (type == 'pair:pending') {
+        setState(() {
+          _pairFeedback = (
+            text:
+                'Request sent to ${msg['targetName'] ?? 'device'}; approve it there.',
+            isError: false,
+          );
+        });
+      } else if (type == 'pair:error') {
+        _pendingSendPeerId = null;
+        _pendingPairCode = null;
+        setState(() {
+          _pairFeedback = (
+            text: msg['message'] as String? ?? 'Pairing request failed.',
+            isError: true,
+          );
+        });
+      } else if (type == 'peers:sync' && msg['peers'] is List) {
         setState(() {
           _peers = (msg['peers'] as List)
               .map((p) => PeerDevice.fromJson(p as Map<String, dynamic>))
@@ -174,7 +282,8 @@ class _SageSendAppState extends State<SageSendApp> {
       } else if (type == 'hotspot:sync' && msg['hotspots'] is List) {
         setState(() {
           _sharedHotspots = (msg['hotspots'] as List)
-              .map((h) => CustomHotspotConfig.fromJson(h as Map<String, dynamic>))
+              .map((h) =>
+                  CustomHotspotConfig.fromJson(h as Map<String, dynamic>))
               .toList();
         });
       } else if (type == 'hotspot:ping' && mounted) {
@@ -201,11 +310,224 @@ class _SageSendAppState extends State<SageSendApp> {
         );
         _showIncomingPairDialog(req);
       } else if (type == 'pair:established' && msg['peerId'] != null) {
-        setState(() => _selectedTargetIds = [msg['peerId'] as String]);
+        final peerId = msg['peerId'] as String;
+        final peerName = msg['peerName'] as String? ?? 'Nearby device';
+        final shouldContinueToSend = _pendingSendPeerId == peerId;
+        if (shouldContinueToSend) _pendingSendPeerId = null;
+        setState(() {
+          _selectedTargetIds = [peerId];
+          _pairFeedback = (
+            text: 'Paired with $peerName.',
+            isError: false,
+          );
+        });
+        if (shouldContinueToSend) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_showSendModeDialog(peerId, peerName));
+            }
+          });
+        }
+      } else if (type == 'transfer:stored' && mounted) {
+        _handleStoredTransfer(msg);
       }
     }, onError: (_) {
-      // Coordinator offline when running standalone mobile preview
+      if (mounted) setState(() => _coordinatorConnected = false);
+    }, onDone: () {
+      if (mounted) setState(() => _coordinatorConnected = false);
     });
+  }
+
+  void _handleStoredTransfer(Map<String, dynamic> message) {
+    final downloadPath = message['downloadPath'];
+    if (downloadPath is! String || !downloadPath.startsWith('/d/')) {
+      _showSaveStatus('Received file has an invalid download link.');
+      return;
+    }
+
+    final fileName = message['fileName'] as String? ?? 'received-file';
+    final downloadUrl =
+        Uri.parse(_client.coordinatorBaseUrl).resolve(downloadPath).toString();
+    final transferId = message['transferId'] as String? ?? downloadPath;
+    setState(() {
+      if (!_links.any((link) => link.token == transferId)) {
+        _links.insert(
+          0,
+          ShareLinkItem(
+            token: transferId,
+            fileName: fileName,
+            fileSize: message['fileSize'] as int? ?? 0,
+            url: downloadUrl,
+            hasPin: message['hasPin'] as bool? ?? false,
+            downloads: 0,
+            maxDownloads: message['maxDownloads'] as int? ?? 10,
+            encrypted: message['encrypted'] as bool? ?? false,
+          ),
+        );
+      }
+    });
+
+    if (!kIsWeb && Platform.isAndroid) {
+      _incomingSaveQueue.add((
+        url: downloadUrl,
+        fileName: fileName,
+        sender: message['fromPeerName'] as String? ?? 'Nearby device',
+        fileSize: message['fileSize'] as int? ?? 0,
+        hasPin: message['hasPin'] as bool? ?? false,
+        encrypted: message['encrypted'] as bool? ?? false,
+      ));
+      unawaited(_promptToSaveNextIncomingFile());
+    }
+  }
+
+  Future<void> _promptToSaveNextIncomingFile() async {
+    if (_isPromptingToSave || _incomingSaveQueue.isEmpty || !mounted) return;
+    _isPromptingToSave = true;
+    final incoming = _incomingSaveQueue.removeFirst();
+    var shouldSave = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('File received'),
+          content: Text(
+            '${incoming.sender} sent ${incoming.fileName} '
+            '(${incoming.fileSize} bytes). '
+            '${incoming.encrypted ? 'It is encrypted; the saved file remains encrypted. ' : ''}'
+            'Choose a folder to save it now?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Later'),
+            ),
+            FilledButton(
+              onPressed: () {
+                shouldSave = true;
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Choose folder'),
+            ),
+          ],
+        ),
+      );
+      if (shouldSave) {
+        var url = incoming.url;
+        if (incoming.hasPin) {
+          final pin = await _promptForTransferPin();
+          if (pin == null) {
+            _showSaveStatus(
+                'Save cancelled. The share link remains available in Links.');
+          } else {
+            final uri = Uri.parse(url);
+            url = uri.replace(
+              queryParameters: {...uri.queryParameters, 'pin': pin},
+            ).toString();
+            await _saveUrlToPickedFolder(
+              url,
+              incoming.fileName,
+              encrypted: incoming.encrypted,
+            );
+          }
+        } else {
+          await _saveUrlToPickedFolder(
+            url,
+            incoming.fileName,
+            encrypted: incoming.encrypted,
+          );
+        }
+      }
+    } finally {
+      _isPromptingToSave = false;
+    }
+
+    if (mounted && _incomingSaveQueue.isNotEmpty) {
+      unawaited(_promptToSaveNextIncomingFile());
+    }
+  }
+
+  Future<String?> _promptForTransferPin() async {
+    final controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Enter transfer PIN'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'PIN'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _saveUrlToPickedFolder(
+    String url,
+    String fileName, {
+    bool encrypted = false,
+  }) async {
+    try {
+      final savedName = await FileSaveService.saveUrlToPickedFolder(
+        url: url,
+        fileName: fileName,
+      );
+      if (!mounted) return;
+      _showSaveStatus(
+        savedName == null
+            ? 'Save cancelled. The share link remains available in Links.'
+            : 'Saved ${encrypted ? 'encrypted ' : ''}$savedName to the selected folder.',
+      );
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showSaveStatus(error.message ?? 'Could not save $fileName.');
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        _showSaveStatus('Folder saving is unavailable on this device.');
+      }
+    } on UnsupportedError catch (error) {
+      if (mounted) {
+        _showSaveStatus(error.message ?? 'Folder saving is unavailable.');
+      }
+    }
+  }
+
+  Future<void> _saveShareLink(ShareLinkItem item) async {
+    var url = item.url;
+    if (item.hasPin) {
+      final pin = await _promptForTransferPin();
+      if (pin == null) return;
+      final uri = Uri.parse(url);
+      url = uri.replace(
+        queryParameters: {...uri.queryParameters, 'pin': pin},
+      ).toString();
+    }
+    await _saveUrlToPickedFolder(
+      url,
+      item.fileName,
+      encrypted: item.encrypted,
+    );
+  }
+
+  void _showSaveStatus(String message) {
+    _scaffoldMessengerKey.currentState?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   void _showIncomingPairDialog(IncomingPairRequest req) {
@@ -226,7 +548,8 @@ class _SageSendAppState extends State<SageSendApp> {
           ),
           FilledButton(
             onPressed: () {
-              _client.acceptPair(req.requestId, req.fromPeerId, pairingMode: req.pairingMode);
+              _client.acceptPair(req.requestId, req.fromPeerId,
+                  pairingMode: req.pairingMode);
               Navigator.of(ctx).pop();
             },
             child: const Text('Confirm Pair'),
@@ -253,7 +576,8 @@ class _SageSendAppState extends State<SageSendApp> {
         _selectedTargetIds = ['http-vault'];
         return;
       }
-      final peersOnly = _selectedTargetIds.where((t) => t != 'http-vault').toList();
+      final peersOnly =
+          _selectedTargetIds.where((t) => t != 'http-vault').toList();
       if (peersOnly.contains(id)) {
         peersOnly.remove(id);
       } else {
@@ -261,6 +585,267 @@ class _SageSendAppState extends State<SageSendApp> {
       }
       _selectedTargetIds = peersOnly.isEmpty ? ['http-vault'] : peersOnly;
     });
+  }
+
+  Future<void> _handleScannedPairQr(String rawValue) async {
+    final scanned = PairingQr.parse(rawValue);
+    if (scanned == null) {
+      setState(() {
+        _pairFeedback = (
+          text:
+              'This QR is not a SageSend pairing code. Scan the pairing QR, not the Wi-Fi QR.',
+          isError: true,
+        );
+      });
+      return;
+    }
+
+    final serverUrl = scanned.serverUrl;
+    if (serverUrl != null &&
+        !_sameCoordinator(serverUrl, _client.coordinatorBaseUrl)) {
+      _pendingPairCode = scanned.code;
+      _pendingPairingMode = PairingMode.qrCode;
+      setState(() {
+        _pairFeedback = (
+          text: 'Connecting to the desktop in the QR code…',
+          isError: false,
+        );
+      });
+      _updateCoordinatorUrl(serverUrl);
+      return;
+    }
+
+    if (!_coordinatorConnected) {
+      if (serverUrl != null) {
+        _pendingPairCode = scanned.code;
+        _pendingPairingMode = PairingMode.qrCode;
+        _updateCoordinatorUrl(serverUrl);
+        return;
+      }
+      setState(() {
+        _pairFeedback = (
+          text:
+              'Connect to the desktop coordinator first, then scan its pairing QR again.',
+          isError: true,
+        );
+      });
+      return;
+    }
+
+    _client.requestPairCode(scanned.code);
+    setState(() {
+      _pairFeedback = (
+        text: 'Pairing request sent. Approve it on the other device.',
+        isError: false,
+      );
+    });
+  }
+
+  bool _sameCoordinator(String first, String second) {
+    final firstUri = Uri.tryParse(first);
+    final secondUri = Uri.tryParse(second);
+    if (firstUri == null || secondUri == null) return false;
+    return firstUri.scheme == secondUri.scheme &&
+        firstUri.host == secondUri.host &&
+        firstUri.port == secondUri.port;
+  }
+
+  String? _resolveCoordinatorUrl(String hostOrUrl) {
+    final value = hostOrUrl.trim();
+    if (value.isEmpty) return null;
+    final candidate = Uri.tryParse(
+      value.contains('://') ? value : 'http://$value',
+    );
+    if (candidate == null || candidate.host.isEmpty) return null;
+    final isLegacyGateway =
+        (candidate.host == '192.168.43.1' && candidate.port == 2001) ||
+            (candidate.host == '172.20.10.1' && candidate.port == 2006) ||
+            (candidate.host == '192.168.137.1' && candidate.port == 2024);
+    if (isLegacyGateway ||
+        candidate.host == '127.0.0.1' ||
+        candidate.host == 'localhost' ||
+        candidate.host == '::1') {
+      final discovered =
+          _nearbyCoordinators.isEmpty ? null : _nearbyCoordinators.first;
+      if (discovered != null) return discovered.baseUrl;
+      final current = Uri.tryParse(_client.coordinatorBaseUrl);
+      if (current != null &&
+          current.host != '127.0.0.1' &&
+          current.host != 'localhost' &&
+          current.host != '::1') {
+        return _client.coordinatorBaseUrl;
+      }
+      return null;
+    }
+
+    return Uri(
+      scheme: candidate.scheme == 'https' ? 'https' : 'http',
+      host: candidate.host,
+      port: candidate.hasPort ? candidate.port : 3000,
+    ).toString();
+  }
+
+  void _updateCoordinatorUrl(String url) {
+    _client.updateCoordinatorUrl(url);
+    SharedPreferences.getInstance().then((preferences) {
+      preferences.setString(
+        'sagesend_coordinator_url',
+        _client.coordinatorBaseUrl,
+      );
+    });
+    setState(() {
+      _myHotspot = CustomHotspotConfig(
+        ownerPeerId: _deviceId,
+        ownerName: _deviceName,
+        pairCode: _pairCode,
+        ssid: _myHotspot.ssid,
+        password: _myHotspot.password,
+        security: _myHotspot.security,
+        hidden: _myHotspot.hidden,
+        band: _myHotspot.band,
+        hostIp: _client.coordinatorHostAddress,
+        sendingProfile: _myHotspot.sendingProfile,
+        phoneHotspotActive: _myHotspot.phoneHotspotActive,
+      );
+    });
+    _connectSignaling();
+    _client.fetchHotspots().then((list) {
+      if (mounted) setState(() => _sharedHotspots = list);
+    });
+  }
+
+  Future<void> _connectToHotspot(CustomHotspotConfig hotspot) async {
+    final serviceUrl = _resolveCoordinatorUrl(hotspot.hostIp);
+    if (serviceUrl == null) {
+      throw StateError(
+        'This hotspot profile has no reachable SageSend server address. '
+        'Use the desktop coordinator address ending in :3000, not the phone gateway.',
+      );
+    }
+
+    _pendingPairCode = RegExp(r'^\d{6}$').hasMatch(hotspot.pairCode ?? '')
+        ? hotspot.pairCode
+        : null;
+    _pendingPairingMode = PairingMode.hotspotLan;
+    _updateCoordinatorUrl(serviceUrl);
+    setState(() {
+      _pairFeedback = (
+        text:
+            'Joined ${hotspot.ssid}; connecting to SageSend and requesting pairing…',
+        isError: false,
+      );
+    });
+  }
+
+  Future<void> _handleRadarPeerTap(PeerDevice peer) async {
+    if (!_coordinatorConnected) {
+      _showSaveStatus('Connect to the same SageSend desktop before pairing.');
+      return;
+    }
+    if (!peer.isPaired) {
+      final shouldRequest = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Connect to ${peer.name}?'),
+          content: const Text(
+            'SageSend will send a pairing request to this device. '
+            'The other person must approve it before you can send files.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Request connection'),
+            ),
+          ],
+        ),
+      );
+      if (shouldRequest != true || !mounted) return;
+      if (!RegExp(r'^\d{6}$').hasMatch(peer.pairCode)) {
+        _showSaveStatus(
+            'That device has no valid pairing code. Reconnect and try again.');
+        return;
+      }
+      _pendingSendPeerId = peer.id;
+      setState(() {
+        _selectedTargetIds = [peer.id];
+        _pairFeedback = (
+          text: 'Waiting for ${peer.name} to approve the connection request…',
+          isError: false,
+        );
+      });
+      _client.requestPairCode(peer.pairCode);
+      return;
+    }
+
+    await _showSendModeDialog(peer.id, peer.name);
+  }
+
+  Future<void> _showSendModeDialog(String peerId, String peerName) async {
+    var selectedMode = _transport;
+    final mode = await showDialog<TransportMode>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Send to $peerName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Choose the sending mode, then select the files.'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<TransportMode>(
+                initialValue: selectedMode,
+                decoration: const InputDecoration(labelText: 'Sending mode'),
+                items: TransportMode.values
+                    .map(
+                      (mode) => DropdownMenuItem(
+                        value: mode,
+                        child: Text(mode.label),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (mode) {
+                  if (mode != null) setDialogState(() => selectedMode = mode);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(dialogContext).pop(selectedMode),
+              icon: const Icon(Icons.upload_file, size: 18),
+              label: const Text('Choose files'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mode == null || !mounted) return;
+
+    setState(() {
+      _transport = mode;
+      _selectedTargetIds = [peerId];
+    });
+    _client.updatePresence(
+      name: _deviceName,
+      transport: mode,
+      visibility: _visibility,
+    );
+    _hotspotSendController.add(
+      HotspotSendCommand(
+        profile: mode,
+        targetPeerId: peerId,
+        targetPeerName: peerName,
+      ),
+    );
   }
 
   void _openPairSheet(BuildContext ctx) {
@@ -275,42 +860,39 @@ class _SageSendAppState extends State<SageSendApp> {
         localPairCode: _pairCode,
         localDeviceName: _deviceName,
         pairBaseUrl: _client.coordinatorBaseUrl,
-        pairedPeers: _peers.where((p) => p.id != _deviceId && p.isPaired).toList(),
+        coordinatorConnected: _coordinatorConnected,
+        discoveryError: _discoveryError,
+        nearbyCoordinators: _nearbyCoordinators,
+        onlinePeers:
+            _peers.where((p) => p.id != _deviceId && !p.isPaired).toList(),
+        pairFeedback: _pairFeedback,
+        pairedPeers:
+            _peers.where((p) => p.id != _deviceId && p.isPaired).toList(),
         onRegenerateCode: () {
           _regeneratePairKey();
           Navigator.of(sheetCtx).pop();
           _openPairSheet(ctx);
         },
-        onSubmitCode: (code, mode) => _client.requestPairCode(code, pairingMode: mode),
-        onUnpairPeer: (peerId) => _client.unpairPeer(peerId),
-        onSelectTarget: (peerId) => setState(() => _selectedTargetIds = [peerId]),
-        onUpdateCoordinatorUrl: (url) {
-          _client.updateCoordinatorUrl(url);
-          SharedPreferences.getInstance().then((preferences) {
-            preferences.setString('sagesend_coordinator_url', _client.coordinatorBaseUrl);
-          });
-          setState(() {
-            _myHotspot = CustomHotspotConfig(
-              ownerPeerId: _deviceId,
-              ownerName: _deviceName,
-              pairCode: _pairCode,
-              ssid: _myHotspot.ssid,
-              password: _myHotspot.password,
-              security: _myHotspot.security,
-              hidden: _myHotspot.hidden,
-              band: _myHotspot.band,
-              hostIp: _client.coordinatorHostAddress,
-              sendingProfile: _myHotspot.sendingProfile,
-              phoneHotspotActive: _myHotspot.phoneHotspotActive,
-            );
-          });
-          _connectSignaling();
-          _client.fetchHotspots().then((list) {
-            if (mounted) {
-              setState(() => _sharedHotspots = list);
-            }
-          });
+        onSubmitCode: (code, mode) {
+          if (!_coordinatorConnected) {
+            setState(() {
+              _pairFeedback = (
+                text:
+                    'Connect to a SageSend coordinator before requesting a pair.',
+                isError: true,
+              );
+            });
+            return;
+          }
+          setState(() => _pairFeedback = null);
+          _client.requestPairCode(code, pairingMode: mode);
         },
+        onUnpairPeer: (peerId) => _client.unpairPeer(peerId),
+        onSelectTarget: (peerId) =>
+            setState(() => _selectedTargetIds = [peerId]),
+        onUpdateCoordinatorUrl: _updateCoordinatorUrl,
+        onScanQr: _handleScannedPairQr,
+        showQrScanner: !kIsWeb && (Platform.isAndroid || Platform.isIOS),
       ),
     );
   }
@@ -337,26 +919,20 @@ class _SageSendAppState extends State<SageSendApp> {
           _client.publishHotspot(config);
         },
         onStopSharing: () => _client.clearHotspot(_deviceId),
-        onConnectToHotspot: (hotspot) {
+        onConnectToHotspot: (hotspot) async {
+          await _connectToHotspot(hotspot);
           setState(() => _transport = hotspot.sendingProfile);
           _client.updatePresence(
             name: _deviceName,
             transport: hotspot.sendingProfile,
             visibility: _visibility,
           );
-          if (hotspot.pairCode != null &&
-              hotspot.pairCode!.length == 6 &&
-              hotspot.pairCode != _pairCode) {
-            _client.requestPairCode(
-              hotspot.pairCode!,
-              pairingMode: PairingMode.hotspotLan,
-            );
-          }
           if (hotspot.ownerPeerId != null && hotspot.ownerPeerId != _deviceId) {
             setState(() => _selectedTargetIds = [hotspot.ownerPeerId!]);
           }
         },
-        onStartHotspotSend: (config, profile, {required encrypt, required bundleAsZip}) {
+        onStartHotspotSend: (config, profile,
+            {required encrypt, required bundleAsZip}) {
           setState(() {
             _transport = profile;
             _myHotspot = config;
@@ -382,6 +958,11 @@ class _SageSendAppState extends State<SageSendApp> {
 
   @override
   void dispose() {
+    if (!kIsWeb && Platform.isAndroid) {
+      _nativeChannel.setMethodCallHandler(null);
+    }
+    _discoverySub?.cancel();
+    _discovery.dispose();
     _systemHotspotSub?.cancel();
     _hotspotSendController.close();
     _wsSub?.cancel();
@@ -391,7 +972,8 @@ class _SageSendAppState extends State<SageSendApp> {
 
   void _toggleTheme() {
     setState(() {
-      _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+      _themeMode =
+          _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
     });
   }
 
@@ -402,6 +984,7 @@ class _SageSendAppState extends State<SageSendApp> {
     return MaterialApp(
       title: 'SageSend',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       themeMode: _themeMode,
       theme: SageSendTheme.light(),
       darkTheme: SageSendTheme.dark(),
@@ -423,19 +1006,30 @@ class _SageSendAppState extends State<SageSendApp> {
                 tasks: _tasks,
                 chimeEnabled: _chimeEnabled,
                 onToggleTarget: _toggleTarget,
+                onRadarPeerTap: _handleRadarPeerTap,
                 onVisibilityChanged: (vis) {
                   setState(() => _visibility = vis);
-                  _client.updatePresence(name: _deviceName, transport: _transport, visibility: vis);
+                  _client.updatePresence(
+                      name: _deviceName,
+                      transport: _transport,
+                      visibility: vis);
                 },
                 onTransportChanged: (mode) {
                   setState(() => _transport = mode);
-                  _client.updatePresence(name: _deviceName, transport: mode, visibility: _visibility);
+                  _client.updatePresence(
+                      name: _deviceName,
+                      transport: mode,
+                      visibility: _visibility);
                 },
-                onToggleChime: () => setState(() => _chimeEnabled = !_chimeEnabled),
+                onToggleChime: () =>
+                    setState(() => _chimeEnabled = !_chimeEnabled),
                 onOpenPairSheet: () => _openPairSheet(appContext),
                 onOpenHotspotSheet: () => _openHotspotSheet(appContext),
-                sharedHotspotsCount: _sharedHotspots.where((h) => h.ownerPeerId != _deviceId).length,
-                isSharingHotspot: _sharedHotspots.any((h) => h.ownerPeerId == _deviceId),
+                sharedHotspotsCount: _sharedHotspots
+                    .where((h) => h.ownerPeerId != _deviceId)
+                    .length,
+                isSharingHotspot:
+                    _sharedHotspots.any((h) => h.ownerPeerId == _deviceId),
                 hotspotSendStream: _hotspotSendController.stream,
                 onTaskUpdated: (task) {
                   setState(() {
@@ -499,7 +1093,11 @@ class _SageSendAppState extends State<SageSendApp> {
                   });
                 },
               ),
-              HttpLinksScreen(links: _links),
+              HttpLinksScreen(
+                links: _links,
+                onSaveLink: _saveShareLink,
+                showSaveButton: !kIsWeb && Platform.isAndroid,
+              ),
               ClipboardBeamScreen(
                 snippets: _snippets,
                 onSendSnippet: (text) {
@@ -528,14 +1126,16 @@ class _SageSendAppState extends State<SageSendApp> {
                 title: const Text('SageSend'),
                 bottom: PreferredSize(
                   preferredSize: const Size.fromHeight(1),
-                  child: Divider(height: 1, color: Theme.of(context).dividerColor),
+                  child:
+                      Divider(height: 1, color: Theme.of(context).dividerColor),
                 ),
                 actions: [
                   Padding(
                     padding: const EdgeInsets.only(right: 16),
                     child: FilledButton.icon(
                       onPressed: _toggleTheme,
-                      icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode, size: 16),
+                      icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode,
+                          size: 16),
                       label: Text(isDark ? 'Warm Ivory' : 'Pure Black'),
                     ),
                   ),
@@ -546,7 +1146,8 @@ class _SageSendAppState extends State<SageSendApp> {
                   if (_hotspotPingNotice != null)
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                       decoration: BoxDecoration(
                         color: Theme.of(context).colorScheme.primary,
                       ),
@@ -572,11 +1173,14 @@ class _SageSendAppState extends State<SageSendApp> {
                             onPressed: () => _openHotspotSheet(appContext),
                             child: Text(
                               'Open',
-                              style: TextStyle(color: Theme.of(context).colorScheme.onPrimary),
+                              style: TextStyle(
+                                  color:
+                                      Theme.of(context).colorScheme.onPrimary),
                             ),
                           ),
                           IconButton(
-                            onPressed: () => setState(() => _hotspotPingNotice = null),
+                            onPressed: () =>
+                                setState(() => _hotspotPingNotice = null),
                             icon: Icon(
                               Icons.close,
                               size: 16,
@@ -592,8 +1196,10 @@ class _SageSendAppState extends State<SageSendApp> {
                             children: [
                               NavigationRail(
                                 selectedIndex: _selectedIndex,
-                                onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-                                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                                onDestinationSelected: (i) =>
+                                    setState(() => _selectedIndex = i),
+                                backgroundColor:
+                                    Theme.of(context).scaffoldBackgroundColor,
                                 labelType: NavigationRailLabelType.all,
                                 destinations: const [
                                   NavigationRailDestination(
@@ -614,7 +1220,9 @@ class _SageSendAppState extends State<SageSendApp> {
                                   ),
                                 ],
                               ),
-                              VerticalDivider(width: 1, color: Theme.of(context).dividerColor),
+                              VerticalDivider(
+                                  width: 1,
+                                  color: Theme.of(context).dividerColor),
                               Expanded(child: pages[_selectedIndex]),
                             ],
                           )
@@ -626,13 +1234,19 @@ class _SageSendAppState extends State<SageSendApp> {
                   ? null
                   : NavigationBar(
                       selectedIndex: _selectedIndex,
-                      onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+                      onDestinationSelected: (i) =>
+                          setState(() => _selectedIndex = i),
                       backgroundColor: Theme.of(context).colorScheme.surface,
                       destinations: const [
-                        NavigationDestination(icon: Icon(Icons.radar), label: 'Transfer'),
-                        NavigationDestination(icon: Icon(Icons.link), label: 'HTTP Links'),
-                        NavigationDestination(icon: Icon(Icons.content_paste_go), label: 'Clipboard'),
-                        NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+                        NavigationDestination(
+                            icon: Icon(Icons.radar), label: 'Transfer'),
+                        NavigationDestination(
+                            icon: Icon(Icons.link), label: 'HTTP Links'),
+                        NavigationDestination(
+                            icon: Icon(Icons.content_paste_go),
+                            label: 'Clipboard'),
+                        NavigationDestination(
+                            icon: Icon(Icons.history), label: 'History'),
                       ],
                     ),
             );

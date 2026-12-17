@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../models/transfer_models.dart';
 import '../services/mobile_hotspot_service.dart';
+import '../services/pairing_qr.dart';
 
 class CustomHotspotSheet extends StatefulWidget {
   const CustomHotspotSheet({
@@ -32,7 +33,7 @@ class CustomHotspotSheet extends StatefulWidget {
   final bool isSharingOwn;
   final void Function(CustomHotspotConfig config) onSaveAndShare;
   final VoidCallback onStopSharing;
-  final void Function(CustomHotspotConfig hotspot) onConnectToHotspot;
+  final Future<void> Function(CustomHotspotConfig hotspot) onConnectToHotspot;
   final void Function(
     CustomHotspotConfig config,
     TransportMode profile, {
@@ -45,7 +46,8 @@ class CustomHotspotSheet extends StatefulWidget {
 }
 
 class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
-  int _step = 0; // 0: Phone & Hotspot, 1: Sending Profile, 2: Connect Devices, 3: Start Sending
+  int _step =
+      0; // 0: Phone & Hotspot, 1: Sending Profile, 2: Connect Devices, 3: Start Sending
   late final TextEditingController _ssidController;
   late final TextEditingController _passwordController;
   late final TextEditingController _hostController;
@@ -58,6 +60,7 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
   bool _bundleZipSend = false;
   bool _obscurePassword = true;
   bool _detectingIp = false;
+  bool _connectingHotspot = false;
   CustomHotspotConfig? _inspectingRemote;
   String? _statusMessage;
 
@@ -72,7 +75,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
   void initState() {
     super.initState();
     _ssidController = TextEditingController(text: widget.myHotspot.ssid);
-    _passwordController = TextEditingController(text: widget.myHotspot.password);
+    _passwordController =
+        TextEditingController(text: widget.myHotspot.password);
     _hostController = TextEditingController(text: widget.myHotspot.hostIp);
     _security = widget.myHotspot.security;
     _band = widget.myHotspot.band;
@@ -100,6 +104,48 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
     final rng = Random.secure();
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
     return List.generate(12, (_) => chars[rng.nextInt(chars.length)]).join();
+  }
+
+  Future<void> _connectToRemoteHotspot(CustomHotspotConfig hotspot) async {
+    if (!hotspot.phoneHotspotActive) {
+      setState(() {
+        _statusMessage =
+            '${hotspot.ownerName} has not reported an active hotspot. Ask them to turn it on and share the profile again.';
+      });
+      return;
+    }
+
+    setState(() {
+      _connectingHotspot = true;
+      _statusMessage = 'Waiting for Android to join "${hotspot.ssid}"…';
+    });
+    try {
+      await MobileHotspotService.connectToWifi(
+        ssid: hotspot.ssid,
+        password: hotspot.password,
+        security: hotspot.security.wireId,
+      );
+      await widget.onConnectToHotspot(hotspot);
+      if (mounted) {
+        setState(() {
+          _inspectingRemote = hotspot;
+          _statusMessage =
+              'Joined "${hotspot.ssid}". Reconnecting to the SageSend service…';
+        });
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(() {
+          _statusMessage = error.message ?? 'Could not join "${hotspot.ssid}".';
+        });
+      }
+    } on UnsupportedError catch (error) {
+      if (mounted) setState(() => _statusMessage = error.message);
+    } on StateError catch (error) {
+      if (mounted) setState(() => _statusMessage = error.message);
+    } finally {
+      if (mounted) setState(() => _connectingHotspot = false);
+    }
   }
 
   Future<void> _turnOnPhoneHotspotAndDetect() async {
@@ -133,12 +179,13 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
       if (detected != null) {
         _hostController.text = widget.coordinatorHostAddress;
         _statusMessage =
-            'Detected phone hotspot interface ${detected.interfaceName} (${detected.ip}). ' 'The SageSend service address is ${widget.coordinatorHostAddress}. ' +
-            (openedSettings ? 'Opened Phone Hotspot Settings.' : 'Confirm hotspot is active on this phone.');
+            'Detected phone hotspot interface ${detected.interfaceName} (${detected.ip}). '
+            'The SageSend service address is ${widget.coordinatorHostAddress}. '
+            '${openedSettings ? 'Opened Phone Hotspot Settings.' : 'Confirm hotspot is active on this phone.'}';
       } else {
         _statusMessage = openedSettings
             ? 'Opened Phone Hotspot Settings. Toggle Mobile Hotspot on, then tap Next.'
-            : 'Enable Personal/Mobile Hotspot in Settings (Android :2001, iOS :2006).';
+            : 'Enable the phone hotspot in Settings, then tap Next. SageSend uses the desktop service address on port 3000.';
       }
     });
   }
@@ -152,9 +199,11 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
       if (detected != null) {
         _hostController.text = widget.coordinatorHostAddress;
         _statusMessage =
-            'Detected active interface ${detected.interfaceName}: ${detected.ip}. ' 'Using SageSend service at ${widget.coordinatorHostAddress}.';
+            'Detected active interface ${detected.interfaceName}: ${detected.ip}. '
+            'Using SageSend service at ${widget.coordinatorHostAddress}.';
       } else {
-        _statusMessage = 'No active hotspot interface detected yet. Turn on Mobile Hotspot first.';
+        _statusMessage =
+            'No active hotspot interface detected yet. Turn on Mobile Hotspot first.';
       }
     });
   }
@@ -168,12 +217,15 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
       ownerPeerId: widget.localDeviceId,
       ownerName: widget.localDeviceName,
       pairCode: widget.localPairCode,
-      ssid: _ssidController.text.trim().isEmpty ? 'SageSend-Studio' : _ssidController.text.trim(),
-      password: _security == HotspotSecurity.nopass ? '' : _passwordController.text,
+      ssid: _ssidController.text.trim().isEmpty
+          ? 'SageSend-Studio'
+          : _ssidController.text.trim(),
+      password:
+          _security == HotspotSecurity.nopass ? '' : _passwordController.text,
       security: _security,
       hidden: _hidden,
       band: _band,
-      hostIp: cleanHost.isEmpty ? '192.168.43.1:2001' : cleanHost,
+      hostIp: cleanHost.isEmpty ? widget.coordinatorHostAddress : cleanHost,
       sendingProfile: _sendingProfile,
       phoneHotspotActive: overrideActive ?? _phoneHotspotActive,
     );
@@ -188,10 +240,17 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         .trim()
         .replaceFirst(RegExp(r'^https?://'), '')
         .replaceFirst(RegExp(r'/+$'), '');
-    final resolvedHost = cleanHost.isEmpty ? '192.168.43.1:2001' : cleanHost;
+    final resolvedHost =
+        cleanHost.isEmpty ? widget.coordinatorHostAddress : cleanHost;
     final pairCode = preview.pairCode ?? widget.localPairCode;
-    final connectUrl = 'http://$resolvedHost?pair=$pairCode';
-    final passwordValid = _security == HotspotSecurity.nopass || _passwordController.text.length >= 8;
+    final connectUrl = PairingQr.build(
+      serverUrl: resolvedHost.startsWith('http')
+          ? resolvedHost
+          : 'http://$resolvedHost',
+      pairCode: pairCode,
+    );
+    final passwordValid = _security == HotspotSecurity.nopass ||
+        _passwordController.text.length >= 8;
     final canAdvance = _ssidController.text.trim().isNotEmpty && passwordValid;
     final remoteHotspots = widget.sharedHotspots
         .where((h) => h.ownerPeerId != widget.localDeviceId)
@@ -218,7 +277,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                     children: [
                       Text(
                         'Custom Hotspot · Phone & Sending Profile',
-                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -248,7 +308,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                     child: ChoiceChip(
                       label: Text('${i + 1}. ${_stepTitles[i]}'),
                       selected: active,
-                      onSelected: blocked ? null : (_) => setState(() => _step = i),
+                      onSelected:
+                          blocked ? null : (_) => setState(() => _step = i),
                     ),
                   );
                 }),
@@ -262,7 +323,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
             else if (_step == 1)
               _buildStep2SendingProfile(theme)
             else if (_step == 2)
-              _buildStep3ConnectDevices(theme, preview, connectUrl, remoteHotspots, canAdvance)
+              _buildStep3ConnectDevices(
+                  theme, preview, connectUrl, remoteHotspots, canAdvance)
             else
               _buildStep4StartSending(theme, draft, resolvedHost, canAdvance),
 
@@ -280,14 +342,16 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 OutlinedButton.icon(
-                  onPressed: _step > 0 ? () => setState(() => _step -= 1) : null,
+                  onPressed:
+                      _step > 0 ? () => setState(() => _step -= 1) : null,
                   icon: const Icon(Icons.arrow_back, size: 16),
                   label: const Text('Back'),
                 ),
                 Text('Step ${_step + 1} / 4', style: theme.textTheme.bodySmall),
                 if (_step < 3)
                   FilledButton.icon(
-                    onPressed: canAdvance ? () => setState(() => _step += 1) : null,
+                    onPressed:
+                        canAdvance ? () => setState(() => _step += 1) : null,
                     icon: const Icon(Icons.arrow_forward, size: 16),
                     label: Text('Next: ${_stepTitles[_step + 1]}'),
                   )
@@ -344,9 +408,12 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _detectingIp ? null : _turnOnPhoneHotspotAndDetect,
+                    onPressed:
+                        _detectingIp ? null : _turnOnPhoneHotspotAndDetect,
                     icon: const Icon(Icons.settings_input_antenna, size: 16),
-                    label: Text(_detectingIp ? 'Detecting...' : 'Launch Phone Settings'),
+                    label: Text(_detectingIp
+                        ? 'Detecting...'
+                        : 'Launch Phone Settings'),
                   ),
                   OutlinedButton.icon(
                     onPressed: _detectingIp ? null : _detectPhoneIpOnly,
@@ -422,10 +489,14 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                   decoration: InputDecoration(
                     labelText: 'Hotspot Password (min 8 chars)',
                     border: const OutlineInputBorder(),
-                    errorText: passwordValid ? null : 'Minimum 8 characters required',
+                    errorText:
+                        passwordValid ? null : 'Minimum 8 characters required',
                     suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(_obscurePassword
+                          ? Icons.visibility
+                          : Icons.visibility_off),
                     ),
                   ),
                   onChanged: (_) => setState(() => _inspectingRemote = null),
@@ -448,8 +519,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         TextField(
           controller: _hostController,
           decoration: const InputDecoration(
-            labelText: 'Gateway IP & Port (2001, 2006, 2024)',
-            hintText: '192.168.43.1:2001',
+            labelText: 'SageSend coordinator host & port',
+            hintText: '10.0.0.5:3000',
             border: OutlineInputBorder(),
           ),
           onChanged: (_) => setState(() => _inspectingRemote = null),
@@ -460,35 +531,12 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
           runSpacing: 8,
           children: [
             ActionChip(
-              label: const Text('Android · 192.168.43.1:2001'),
+              label: const Text('Use current SageSend service'),
               onPressed: () => setState(() {
-                _hostController.text = '192.168.43.1:2001';
+                _hostController.text = widget.coordinatorHostAddress;
                 _inspectingRemote = null;
               }),
             ),
-            ActionChip(
-              label: const Text('iOS · 172.20.10.1:2006'),
-              onPressed: () => setState(() {
-                _hostController.text = '172.20.10.1:2006';
-                _inspectingRemote = null;
-              }),
-            ),
-            ActionChip(
-              label: const Text('Windows · 192.168.137.1:2024'),
-              onPressed: () => setState(() {
-                _hostController.text = '192.168.137.1:2024';
-                _inspectingRemote = null;
-              }),
-            ),
-            for (final port in [2001, 2006, 2024])
-              ActionChip(
-                label: Text(':$port'),
-                onPressed: () => setState(() {
-                  final ip = _hostController.text.trim().split(':').first;
-                  _hostController.text = '${ip.isEmpty ? "192.168.43.1" : ip}:$port';
-                  _inspectingRemote = null;
-                }),
-              ),
           ],
         ),
         SwitchListTile(
@@ -517,7 +565,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         children: [
           Text(
             'Choose Sending Profile',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: theme.textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           Text(
@@ -525,17 +574,26 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          for (final mode in TransportMode.values)
-            RadioListTile<TransportMode>(
-              contentPadding: EdgeInsets.zero,
-              value: mode,
-              groupValue: _sendingProfile,
-              title: Text(mode.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(mode.protocol),
-              onChanged: (v) {
-                if (v != null) setState(() => _sendingProfile = v);
-              },
+          RadioGroup<TransportMode>(
+            groupValue: _sendingProfile,
+            onChanged: (mode) {
+              if (mode != null) setState(() => _sendingProfile = mode);
+            },
+            child: Column(
+              children: [
+                for (final mode in TransportMode.values)
+                  RadioListTile<TransportMode>(
+                    contentPadding: EdgeInsets.zero,
+                    value: mode,
+                    title: Text(
+                      mode.label,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(mode.protocol),
+                  ),
+              ],
             ),
+          ),
           const Divider(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -550,7 +608,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Streaming .zip Bundle (multi-file)'),
             value: _bundleZipSend,
-            onChanged: _encryptSend ? null : (v) => setState(() => _bundleZipSend = v),
+            onChanged:
+                _encryptSend ? null : (v) => setState(() => _bundleZipSend = v),
           ),
         ],
       ),
@@ -585,7 +644,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                       _inspectingRemote != null
                           ? 'Peer Hotspot · ${_inspectingRemote!.ownerName ?? "Device"}'
                           : '2-Step Hotspot Connect (${preview.ssid})',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                   if (_inspectingRemote != null)
@@ -632,7 +692,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text('2. Pair & Open', style: theme.textTheme.bodySmall),
+                      Text('2. Pair in SageSend',
+                          style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ],
@@ -649,12 +710,15 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                             widget.onSaveAndShare(config);
                             setState(() {
                               _inspectingRemote = null;
-                              _statusMessage = 'Published "${config.ssid}" to both devices.';
+                              _statusMessage =
+                                  'Published "${config.ssid}" to both devices.';
                             });
                           }
                         : null,
                     icon: const Icon(Icons.wifi_tethering, size: 16),
-                    label: Text(widget.isSharingOwn ? 'Sync Updated Profile' : 'Share to Devices'),
+                    label: Text(widget.isSharingOwn
+                        ? 'Sync Updated Profile'
+                        : 'Share to Devices'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () {
@@ -662,7 +726,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                         text:
                             'SSID: ${preview.ssid}\nSecurity: ${preview.security.label}\nPassword: ${preview.security == HotspotSecurity.nopass ? "(Open)" : preview.password}\nProfile: ${preview.sendingProfile.label}\nSageSend URL: $connectUrl',
                       ));
-                      setState(() => _statusMessage = 'Copied hotspot credentials & URL.');
+                      setState(() =>
+                          _statusMessage = 'Copied hotspot credentials & URL.');
                     },
                     icon: const Icon(Icons.copy, size: 16),
                     label: const Text('Copy Details'),
@@ -687,7 +752,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         const SizedBox(height: 14),
         Text(
           'Custom Hotspots From Nearby Devices (${remoteHotspots.length})',
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          style:
+              theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         if (remoteHotspots.isEmpty)
@@ -715,7 +781,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                       children: [
                         Text(
                           hotspot.ssid,
-                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         Text(
                           '${hotspot.ownerName ?? "Device"} · ${hotspot.hostIp}',
@@ -725,21 +792,15 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _inspectingRemote = hotspot),
+                    onPressed: () =>
+                        setState(() => _inspectingRemote = hotspot),
                     child: const Text('QR'),
                   ),
                   FilledButton(
-                    onPressed: () {
-                      if (hotspot.password.isNotEmpty) {
-                        Clipboard.setData(ClipboardData(text: hotspot.password));
-                      }
-                      widget.onConnectToHotspot(hotspot);
-                      setState(() {
-                        _inspectingRemote = hotspot;
-                        _statusMessage = 'Connected to ${hotspot.ssid}.';
-                      });
-                    },
-                    child: const Text('Connect'),
+                    onPressed: _connectingHotspot
+                        ? null
+                        : () => _connectToRemoteHotspot(hotspot),
+                    child: Text(_connectingHotspot ? 'Joining…' : 'Join Wi-Fi'),
                   ),
                 ],
               ),
@@ -766,7 +827,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         children: [
           Text(
             'Review & Start Sending',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: theme.textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 10),
           ListTile(
@@ -774,7 +836,8 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.wifi_tethering),
             title: Text(draft.ssid),
-            subtitle: Text('$resolvedHost · ${draft.band.label} · ${draft.security.label}'),
+            subtitle: Text(
+                '$resolvedHost · ${draft.band.label} · ${draft.security.label}'),
           ),
           ListTile(
             dense: true,

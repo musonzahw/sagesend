@@ -66,7 +66,8 @@ class MobileHotspotService {
   /// Requests Android LocalOnlyHotspot credentials when supported on device.
   static Future<NativeHotspotCredentials?> startLocalHotspot() async {
     try {
-      final map = await _channel.invokeMapMethod<String, dynamic>('startLocalHotspot');
+      final map =
+          await _channel.invokeMapMethod<String, dynamic>('startLocalHotspot');
       if (map == null || map['ssid'] == null) return null;
       return NativeHotspotCredentials(
         ssid: map['ssid'] as String,
@@ -75,6 +76,26 @@ class MobileHotspotService {
       );
     } catch (_) {
       return null;
+    }
+  }
+
+  static Future<void> connectToWifi({
+    required String ssid,
+    required String password,
+    required String security,
+  }) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError(
+        'Use your device Wi-Fi settings to join this hotspot, then return to SageSend.',
+      );
+    }
+
+    final connected = await _channel.invokeMethod<bool>(
+      'connectToWifi',
+      {'ssid': ssid, 'password': password, 'security': security},
+    );
+    if (connected != true) {
+      throw StateError('Android did not confirm the Wi-Fi connection.');
     }
   }
 
@@ -124,7 +145,8 @@ class MobileHotspotService {
     required String fallbackSsid,
   }) async {
     try {
-      final nativeMap = await _channel.invokeMapMethod<String, dynamic>('getHotspotStatus');
+      final nativeMap =
+          await _channel.invokeMapMethod<String, dynamic>('getHotspotStatus');
       if (nativeMap != null && nativeMap['active'] == true) {
         return HotspotSystemStatus(
           active: true,

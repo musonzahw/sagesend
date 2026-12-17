@@ -10,7 +10,7 @@ class NearbyRadar extends StatefulWidget {
     required this.progressByPeer,
     required this.visibility,
     required this.transport,
-    required this.onToggleTarget,
+    required this.onPeerTap,
   });
 
   final List<PeerDevice> peers;
@@ -18,13 +18,14 @@ class NearbyRadar extends StatefulWidget {
   final Map<String, double> progressByPeer;
   final VisibilityMode visibility;
   final TransportMode transport;
-  final void Function(String peerId) onToggleTarget;
+  final void Function(PeerDevice peer) onPeerTap;
 
   @override
   State<NearbyRadar> createState() => _NearbyRadarState();
 }
 
-class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStateMixin {
+class _NearbyRadarState extends State<NearbyRadar>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
@@ -56,7 +57,8 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isVisible = widget.visibility != VisibilityMode.hidden;
-    final disableAnimations = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final disableAnimations =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
     const double canvasSize = 316;
     const double peerRadius = 110;
@@ -80,7 +82,8 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                 children: [
                   Text(
                     'Nearby Radar',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -118,8 +121,10 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                     final t = disableAnimations ? 0.25 : _controller.value;
                     final selectedOffsets = <Offset>[];
                     for (int i = 0; i < widget.peers.length; i++) {
-                      if (widget.selectedTargetIds.contains(widget.peers[i].id)) {
-                        final angle = (i / widget.peers.length) * 2 * math.pi - math.pi / 2;
+                      if (widget.selectedTargetIds
+                          .contains(widget.peers[i].id)) {
+                        final angle = (i / widget.peers.length) * 2 * math.pi -
+                            math.pi / 2;
                         selectedOffsets.add(Offset(
                           math.cos(angle) * peerRadius,
                           math.sin(angle) * peerRadius,
@@ -155,12 +160,14 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                                 width: 54,
                                 height: 54,
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary.withAlpha(isVisible ? 255 : 166),
+                                  color: theme.colorScheme.primary
+                                      .withAlpha(isVisible ? 255 : 166),
                                   borderRadius: BorderRadius.circular(15),
                                   boxShadow: isVisible
                                       ? [
                                           BoxShadow(
-                                            color: theme.colorScheme.primary.withAlpha(41),
+                                            color: theme.colorScheme.primary
+                                                .withAlpha(41),
                                             blurRadius: 16,
                                             spreadRadius: 2,
                                           ),
@@ -177,7 +184,8 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                             const SizedBox(height: 6),
                             Text(
                               'This Device',
-                              style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
+                              style: theme.textTheme.labelSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ],
                         ),
@@ -186,13 +194,18 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                           Builder(
                             builder: (context) {
                               final peer = widget.peers[i];
-                              final angle = (i / math.max(widget.peers.length, 1)) * 2 * math.pi - math.pi / 2;
+                              final angle =
+                                  (i / math.max(widget.peers.length, 1)) *
+                                          2 *
+                                          math.pi -
+                                      math.pi / 2;
                               final floatY = disableAnimations
                                   ? 0.0
                                   : math.sin(t * 2 * math.pi + i * 1.3) * 2.5;
                               final dx = math.cos(angle) * peerRadius;
                               final dy = math.sin(angle) * peerRadius + floatY;
-                              final selected = widget.selectedTargetIds.contains(peer.id);
+                              final selected =
+                                  widget.selectedTargetIds.contains(peer.id);
                               final peerProg = widget.progressByPeer[peer.id];
 
                               return Transform.translate(
@@ -215,15 +228,18 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                                       color: Colors.transparent,
                                       child: InkWell(
                                         borderRadius: BorderRadius.circular(12),
-                                        onTap: () => widget.onToggleTarget(peer.id),
+                                        onTap: () => widget.onPeerTap(peer),
                                         child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 160),
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                          duration:
+                                              const Duration(milliseconds: 160),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 7),
                                           decoration: BoxDecoration(
                                             color: selected
                                                 ? theme.colorScheme.primary
                                                 : theme.colorScheme.surface,
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                             border: Border.all(
                                               color: selected
                                                   ? theme.colorScheme.primary
@@ -237,22 +253,31 @@ class _NearbyRadarState extends State<NearbyRadar> with SingleTickerProviderStat
                                                 _platformIcon(peer.platform),
                                                 size: 16,
                                                 color: selected
-                                                    ? theme.colorScheme.onPrimary
-                                                    : theme.colorScheme.onSurface,
+                                                    ? theme
+                                                        .colorScheme.onPrimary
+                                                    : theme
+                                                        .colorScheme.onSurface,
                                               ),
                                               const SizedBox(height: 2),
                                               ConstrainedBox(
-                                                constraints: const BoxConstraints(maxWidth: 74),
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        maxWidth: 74),
                                                 child: Text(
                                                   peer.name,
                                                   maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: theme.textTheme.labelSmall?.copyWith(
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme.labelSmall
+                                                      ?.copyWith(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.w600,
                                                     color: selected
-                                                        ? theme.colorScheme.onPrimary
-                                                        : theme.colorScheme.onSurface,
+                                                        ? theme.colorScheme
+                                                            .onPrimary
+                                                        : theme.colorScheme
+                                                            .onSurface,
                                                   ),
                                                 ),
                                               ),
@@ -426,7 +451,8 @@ class _NearbyRadarPainter extends CustomPainter {
           final startDist = math.max(0.0, d);
           final endDist = math.min(dist, d + segLen);
           if (endDist > startDist) {
-            canvas.drawLine(center + dir * startDist, center + dir * endDist, beamPaint);
+            canvas.drawLine(
+                center + dir * startDist, center + dir * endDist, beamPaint);
           }
           d += cycle;
         }

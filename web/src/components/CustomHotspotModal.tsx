@@ -133,6 +133,16 @@ export function CustomHotspotModal({
   const [copiedState, setCopiedState] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
+  const coordinatorUrl =
+    networkInfo?.lanUrls?.[0] || networkInfo?.origin || '';
+  const coordinatorAddress = (() => {
+    try {
+      return new URL(coordinatorUrl).host;
+    } catch {
+      return '';
+    }
+  })();
+
   useEffect(() => {
     if (open) {
       setStep(1);
@@ -141,19 +151,25 @@ export function CustomHotspotModal({
       setSecurity(myHotspot.security);
       setHidden(myHotspot.hidden);
       setBand(myHotspot.band);
-      setHostIp(myHotspot.hostIp);
+      setHostIp(coordinatorAddress || myHotspot.hostIp);
       setPhoneHotspotActive(Boolean(myHotspot.phoneHotspotActive));
       setSendingProfile(myHotspot.sendingProfile || activeTransport);
       setInspectingRemote(null);
       setStatusNote(null);
     }
-  }, [open, myHotspot, activeTransport]);
+  }, [open, myHotspot, activeTransport, coordinatorAddress]);
+
+  useEffect(() => {
+    if (open && coordinatorAddress && !inspectingRemote) {
+      setHostIp(coordinatorAddress);
+    }
+  }, [open, coordinatorAddress, inspectingRemote]);
 
   if (!open) return null;
 
   const trimmedSsid = ssid.trim();
   const cleanHost =
-    hostIp.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || '192.168.43.1:2001';
+    hostIp.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || coordinatorAddress;
   const passwordValid = security === 'nopass' || password.length >= 8;
   const canSave = trimmedSsid.length >= 1 && passwordValid;
 
@@ -173,23 +189,24 @@ export function CustomHotspotModal({
 
   const previewConfig = inspectingRemote || draftConfig;
   const previewPairCode = previewConfig.pairCode || localDevice.pairCode;
-  const previewHost = (previewConfig.hostIp || '192.168.43.1:2001')
-    .trim()
-    .replace(/^https?:\/\//, '')
-    .replace(/\/+$/, '');
   const wifiQr = buildWifiQrPayload(previewConfig);
-  const connectUrl = `http://${previewHost}?pair=${previewPairCode}`;
+  const previewServerUrl = inspectingRemote
+    ? (/^https?:\/\//.test(previewConfig.hostIp)
+        ? previewConfig.hostIp
+        : `http://${previewConfig.hostIp}`)
+    : coordinatorUrl || `http://${cleanHost}`;
+  const connectUrl = `sagesend://pair?server=${encodeURIComponent(
+    previewServerUrl
+  )}&code=${encodeURIComponent(previewPairCode)}`;
   const remoteHotspots = sharedHotspots.filter((h) => h.ownerPeerId !== localDevice.id);
 
   const handleTogglePhoneHotspot = (nextActive: boolean, os: 'android' | 'ios' = phoneOs) => {
     setPhoneHotspotActive(nextActive);
     setPhoneOs(os);
     if (nextActive) {
-      setHostIp(os === 'ios' ? '172.20.10.1:2006' : '192.168.43.1:2001');
+      if (coordinatorAddress) setHostIp(coordinatorAddress);
       setStatusNote(
-        os === 'ios'
-          ? 'Phone Hotspot configured for iPhone (172.20.10.1:2006). Turn on Personal Hotspot in iOS Settings.'
-          : 'Phone Hotspot configured for Android (192.168.43.1:2001). Turn on Mobile Hotspot in Android Settings.'
+        `${os === 'ios' ? 'iPhone' : 'Android'} hotspot profile selected. Turn on the hotspot in system settings and make sure its SSID/password match this profile. SageSend uses the coordinator service address, not the hotspot gateway.`
       );
     }
   };
@@ -266,19 +283,13 @@ ${encryptionBlock}
     setStatusNote(`Downloaded iOS/macOS Wi-Fi profile for ${previewConfig.ssid}.`);
   };
 
-  const detectedLanIp = networkInfo?.lanIps?.[0];
-  const presets = [
-    { label: 'Android', host: '192.168.43.1:2001' },
-    { label: 'iOS', host: '172.20.10.1:2006' },
-    { label: 'Windows', host: '192.168.137.1:2024' },
-    ...(detectedLanIp ? [{ label: 'LAN IP', host: `${detectedLanIp}:2001` }] : []),
-  ];
-
-  const applyPort = (port: number) => {
-    const currentIp = cleanHost.split(':')[0] || '192.168.43.1';
-    setHostIp(`${currentIp}:${port}`);
-    setInspectingRemote(null);
-  };
+  const presets = (networkInfo?.lanUrls || []).map((url, index) => {
+    try {
+      return { label: `Coordinator ${index + 1}`, host: new URL(url).host };
+    } catch {
+      return null;
+    }
+  }).filter((preset): preset is { label: string; host: string } => preset !== null);
 
   const nmcliCommand =
     previewConfig.security === 'nopass'
@@ -376,14 +387,14 @@ ${encryptionBlock}
                 transition={{ duration: 0.14 }}
                 className="p-4 rounded-2xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] space-y-4"
               >
-                {/* Turn On Mobile Hotspot Header */}
+                {/* Select a phone hotspot profile */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2DDD2] dark:border-[#1F1F1E]">
                   <div>
                     <div className="text-xs font-semibold text-[#111110] dark:text-[#F5F1E8]">
-                      Turn On Mobile Phone Hotspot
+                      Phone hotspot setup
                     </div>
                     <p className="text-[11px] text-[#6B675E] dark:text-[#9A958B] mt-0.5">
-                      Pick your phone OS preset and confirm when Personal/Mobile Hotspot is active.
+                      Turn on the hotspot in phone system settings. This desktop app cannot enable it directly.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -412,7 +423,7 @@ ${encryptionBlock}
                           : 'border-[#D5CFC2] dark:border-[#262624] text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414]'
                       }`}
                     >
-                      {phoneHotspotActive ? 'Hotspot On' : 'Turn On Hotspot'}
+                      {phoneHotspotActive ? 'Confirmed On' : 'I turned it on'}
                     </button>
                   </div>
                 </div>
@@ -556,10 +567,10 @@ ${encryptionBlock}
                   </div>
                 )}
 
-                {/* Gateway IP & Ports */}
+                {/* Coordinator service address */}
                 <div className="space-y-2">
                   <label className="block text-[11px] font-medium text-[#6B675E] dark:text-[#9A958B]">
-                    Gateway IP &amp; Port (Default ports: 2001, 2006, 2024)
+                    SageSend coordinator address (service host:port)
                   </label>
                   <input
                     type="text"
@@ -568,7 +579,7 @@ ${encryptionBlock}
                       setHostIp(e.target.value);
                       setInspectingRemote(null);
                     }}
-                    placeholder="192.168.43.1:2001"
+                    placeholder={coordinatorAddress || 'desktop-LAN-IP:3000'}
                     className="w-full px-3 py-2 text-xs font-mono-tabular rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#FAF8F3] dark:bg-[#0A0A0A] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#0B0B0A] dark:focus:border-[#F5F1E8]"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -585,21 +596,10 @@ ${encryptionBlock}
                         {preset.label}: <span className="font-mono-tabular">{preset.host}</span>
                       </button>
                     ))}
-                    {[2001, 2006, 2024].map((port) => (
-                      <button
-                        key={port}
-                        type="button"
-                        onClick={() => applyPort(port)}
-                        className={`px-2 py-1 text-[11px] font-mono-tabular font-medium rounded-lg border cursor-pointer ${
-                          cleanHost.endsWith(`:${port}`)
-                            ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
-                            : 'border-[#D5CFC2] dark:border-[#262624] text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
-                        }`}
-                      >
-                        :{port}
-                      </button>
-                    ))}
                   </div>
+                  <p className="text-[11px] text-[#6B675E] dark:text-[#9A958B]">
+                    Use a reachable SageSend server address, usually port {networkInfo?.port || 3000}. Hotspot gateway IPs are not the coordinator.
+                  </p>
                 </div>
 
                 <label className="inline-flex items-center gap-2 text-xs text-[#6B675E] dark:text-[#9A958B] cursor-pointer select-none">
@@ -722,7 +722,7 @@ ${encryptionBlock}
                           : `2-Step Hotspot Connect (${previewConfig.ssid})`}
                       </div>
                       <div className="text-[11px] font-mono-tabular text-[#6B675E] dark:text-[#9A958B]">
-                        {previewHost} · {previewConfig.band} · {previewConfig.security === 'nopass' ? 'Open' : previewConfig.security}
+                        {previewServerUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')} · {previewConfig.band} · {previewConfig.security === 'nopass' ? 'Open' : previewConfig.security}
                       </div>
                     </div>
 
@@ -876,11 +876,24 @@ ${encryptionBlock}
                               onClick={() => {
                                 onConnectToHotspot(hotspot);
                                 setInspectingRemote(hotspot);
-                                setStatusNote(`Connected to "${hotspot.ssid}" (${hotspot.hostIp}).`);
+                                setStatusNote(
+                                  `Join "${hotspot.ssid}" in system Wi-Fi settings. SageSend will connect after both devices are online on the same coordinator.`,
+                                );
+                                if (window.sagesendDesktop) {
+                                  void window.sagesendDesktop
+                                    .openNetworkSettings()
+                                    .catch((error: unknown) => {
+                                      setStatusNote(
+                                        error instanceof Error
+                                          ? error.message
+                                          : 'Open Wi-Fi settings and join this network manually.',
+                                      );
+                                    });
+                                }
                               }}
                               className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
                             >
-                              Connect
+                              Join Wi-Fi
                             </button>
                           </div>
                         </div>
@@ -967,7 +980,7 @@ ${encryptionBlock}
                     <Send className="w-3.5 h-3.5" />
                     <span>
                       {queuedFilesCount > 0
-                        ? `Turn On Hotspot & Start Sending (${queuedFilesCount} files)`
+                        ? `Use Profile & Start Sending (${queuedFilesCount} files)`
                         : 'Pick Files & Start Hotspot Send'}
                     </span>
                   </button>

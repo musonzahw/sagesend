@@ -25,6 +25,8 @@ export function HttpLinksView({
   onGoToTransfer,
 }: HttpLinksViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [savingToken, setSavingToken] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const copyText = async (value: string, key: string) => {
     try {
@@ -33,6 +35,38 @@ export function HttpLinksView({
       setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
     } catch {
       // Ignore clipboard failures
+    }
+  };
+
+  const saveLinkToFolder = async (link: ShareLinkRecord) => {
+    const desktop = window.sagesendDesktop;
+    if (!desktop) return;
+
+    const downloadUrl = new URL(link.downloadPath, window.location.origin);
+    if (link.hasPin) {
+      const pin = window.prompt(`Enter the transfer PIN for ${link.fileName}`);
+      if (pin === null) return;
+      downloadUrl.searchParams.set('pin', pin);
+    }
+
+    setSavingToken(link.token);
+    setSaveNotice(null);
+    try {
+      const result = await desktop.saveToFolder({
+        url: downloadUrl.toString(),
+        fileName: link.fileName,
+      });
+      setSaveNotice(
+        result.canceled
+          ? 'Save cancelled.'
+          : `Saved ${link.encrypted ? 'encrypted ' : ''}${result.fileName || link.fileName} to the selected folder.`,
+      );
+    } catch (error) {
+      setSaveNotice(
+        error instanceof Error ? error.message : 'Could not save this file.',
+      );
+    } finally {
+      setSavingToken(null);
     }
   };
 
@@ -100,6 +134,11 @@ export function HttpLinksView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
+          {saveNotice && (
+            <p className="text-sm text-[#6B675E] dark:text-[#9A958B]" role="status">
+              {saveNotice}
+            </p>
+          )}
           {links.map((link) => {
             const fullUrl = `${window.location.origin}${link.downloadPath}`;
             const lanUrl = networkInfo?.lanUrls?.[0] ? `${networkInfo.lanUrls[0]}${link.downloadPath}` : null;
@@ -173,14 +212,32 @@ export function HttpLinksView({
                           <span>{link.encrypted ? 'Decrypt' : 'Preview'}</span>
                         </button>
                       )}
-                      <a
-                        href={link.downloadPath}
-                        download={link.fileName}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </a>
+                      {window.sagesendDesktop ? (
+                        <button
+                          type="button"
+                          onClick={() => void saveLinkToFolder(link)}
+                          disabled={savingToken === link.token}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity disabled:opacity-60"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {savingToken === link.token
+                              ? 'Saving…'
+                              : link.encrypted
+                                ? 'Save encrypted file'
+                                : 'Save to folder'}
+                          </span>
+                        </button>
+                      ) : (
+                        <a
+                          href={link.downloadPath}
+                          download={link.fileName}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download</span>
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => onRevoke(link.token)}

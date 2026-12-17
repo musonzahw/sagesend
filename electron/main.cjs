@@ -1,5 +1,8 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const fs = require('node:fs/promises');
 const path = require('node:path');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const STARTUP_TIMEOUT_MS = 30000;
 const BACKEND_PORT = 3000;
@@ -60,6 +63,94 @@ function createWindow(url) {
   });
 
   const appOrigin = new URL(url).origin;
+  ipcMain.handle('sagesend:save-to-folder', async (event, request) => {
+    if (event.sender !== mainWindow?.webContents) {
+      throw new Error('Untrusted request to save a file.');
+    }
+    if (
+      !request ||
+      typeof request.url !== 'string' ||
+      typeof request.fileName !== 'string'
+    ) {
+      throw new Error('A download URL and filename are required.');
+    }
+
+    const downloadUrl = new URL(request.url);
+    if (
+      downloadUrl.origin !== appOrigin ||
+      !downloadUrl.pathname.startsWith('/d/')
+    ) {
+      throw new Error('Only SageSend share links can be saved here.');
+    }
+
+    const safeName = path
+      .basename(request.fileName)
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .trim();
+    if (!safeName || safeName === '.' || safeName === '..') {
+      throw new Error('The download filename is invalid.');
+    }
+
+    const folderChoice = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose a folder for this file',
+    });
+    if (folderChoice.canceled || folderChoice.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    const response = await fetch(downloadUrl, { redirect: 'error' });
+    if (!response.ok) {
+      throw new Error(
+        response.status === 401
+          ? 'The transfer PIN was not accepted.'
+          : `The download server returned HTTP ${response.status}.`,
+      );
+    }
+    if ((response.headers.get('content-type') || '').includes('text/html')) {
+      throw new Error('The server returned a web page instead of the requested file.');
+    }
+    if (!response.body) {
+      throw new Error('The download server returned an empty response.');
+    }
+
+    const outputPath = path.join(folderChoice.filePaths[0], safeName);
+    let outputCreated = false;
+    try {
+      const outputFile = await fs.open(outputPath, 'wx');
+      outputCreated = true;
+      await pipeline(
+        Readable.fromWeb(response.body),
+        outputFile.createWriteStream(),
+      );
+    } catch (error) {
+      if (outputCreated) {
+        await fs.unlink(outputPath);
+      }
+      if (error && error.code === 'EEXIST') {
+        throw new Error('A file with that name already exists in the selected folder.');
+      }
+      throw error;
+    }
+
+    return { canceled: false, fileName: safeName };
+  });
+
+  ipcMain.handle('sagesend:open-network-settings', async (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      throw new Error('Untrusted request to open network settings.');
+    }
+    if (process.platform === 'win32') {
+      await shell.openExternal('ms-settings:network-wifi');
+      return true;
+    }
+    if (process.platform === 'darwin') {
+      await shell.openExternal('x-apple.systempreferences:com.apple.wifi');
+      return true;
+    }
+    return false;
+  });
+
   ipcMain.on('sagesend:theme-changed', (event, theme) => {
     if (!isWindows || event.sender !== mainWindow.webContents) return;
     if (theme !== 'light' && theme !== 'dark') return;
@@ -90,7 +181,7 @@ function createWindow(url) {
         padding-left: 14px;
         background: #F7F4ED;
         color: #111110;
-        font: 500 13px/${TITLE_BAR_HEIGHT}px "Manrope", system-ui, sans-serif;
+        font: 500 13px/${TITLE_BAR_HEIGHT}px "Inter", system-ui, sans-serif;
         -webkit-app-region: drag;
       }
 

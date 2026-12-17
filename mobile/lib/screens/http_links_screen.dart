@@ -4,9 +4,16 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../models/transfer_models.dart';
 
 class HttpLinksScreen extends StatelessWidget {
-  const HttpLinksScreen({super.key, required this.links});
+  const HttpLinksScreen({
+    super.key,
+    required this.links,
+    required this.onSaveLink,
+    required this.showSaveButton,
+  });
 
   final List<ShareLinkItem> links;
+  final ValueChanged<ShareLinkItem> onSaveLink;
+  final bool showSaveButton;
 
   @override
   Widget build(BuildContext context) {
@@ -57,14 +64,32 @@ class HttpLinksScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.fileName, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                    Text(item.fileName,
+                        style: theme.textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     SelectableText(item.url, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () => Clipboard.setData(ClipboardData(text: item.url)),
-                      icon: const Icon(Icons.copy, size: 15),
-                      label: const Text('Copy URL'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Clipboard.setData(ClipboardData(text: item.url)),
+                          icon: const Icon(Icons.copy, size: 15),
+                          label: const Text('Copy URL'),
+                        ),
+                        if (showSaveButton)
+                          OutlinedButton.icon(
+                            onPressed: () => onSaveLink(item),
+                            icon: const Icon(Icons.folder_open, size: 15),
+                            label: Text(
+                              item.encrypted
+                                  ? 'Save encrypted file'
+                                  : 'Save to folder',
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),

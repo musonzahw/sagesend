@@ -24,6 +24,8 @@ interface PairDeviceModalProps {
   localDeviceName: string;
   customHotspot: CustomHotspotConfig;
   networkInfo: NetworkInfo | null;
+  coordinatorConnected: boolean;
+  onlinePeers: PeerDevice[];
   pairedPeers: PeerDevice[];
   pairFeedback: { tone: 'neutral' | 'success' | 'error'; text: string } | null;
   onClose: () => void;
@@ -41,6 +43,8 @@ export function PairDeviceModal({
   localDeviceName,
   customHotspot,
   networkInfo,
+  coordinatorConnected,
+  onlinePeers,
   pairedPeers,
   pairFeedback,
   onClose,
@@ -90,14 +94,28 @@ export function PairDeviceModal({
     currentHost === 'localhost' ||
     currentHost === '127.0.0.1' ||
     currentHost === '::1';
-  const pairOrigin =
-    isLoopbackHost && networkInfo?.lanUrls?.[0]
-      ? networkInfo.lanUrls[0]
-      : window.location.origin;
-  const webPairUrl = `${pairOrigin}${window.location.pathname}?pair=${localPairCode}`;
   const cleanHotspotHost = hotspotHost.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const hotspotPairUrl = `http://${cleanHotspotHost || '192.168.43.1:2001'}?pair=${localPairCode}`;
-  const activeQrUrl = pairingMode === 'hotspot-lan' ? hotspotPairUrl : webPairUrl;
+  const isLegacyGateway = [
+    '192.168.43.1:2001',
+    '172.20.10.1:2006',
+    '192.168.137.1:2024',
+  ].includes(cleanHotspotHost);
+  const isLoopbackCoordinator = [
+    'localhost:3000',
+    '127.0.0.1:3000',
+    '::1:3000',
+  ].includes(cleanHotspotHost);
+  const configuredPairOrigin =
+    cleanHotspotHost && !isLegacyGateway && !isLoopbackCoordinator
+      ? `http://${cleanHotspotHost}`
+      : null;
+  const pairOrigin = isLoopbackHost
+    ? configuredPairOrigin || networkInfo?.lanUrls?.[0] || null
+    : window.location.origin;
+  const activeQrUrl = `sagesend://pair?${new URLSearchParams({
+    ...(pairOrigin ? { server: pairOrigin } : {}),
+    code: localPairCode,
+  }).toString()}`;
   const wifiJoinPayload = buildWifiQrPayload({
     ssid: hotspotSsid.trim() || 'SageSend-Direct',
     password: hotspotPassword.trim(),
@@ -216,6 +234,15 @@ export function PairDeviceModal({
             </div>
           ) : null}
 
+          <div className="flex items-start gap-2 rounded-xl border border-[#E2DDD2] dark:border-[#262624] bg-[#F7F4ED] dark:bg-[#000000] p-3">
+            <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D] dark:text-[#4ADE80]" />
+            <p className="text-xs leading-relaxed text-[#6B675E] dark:text-[#9A958B]">
+              {coordinatorConnected
+                ? 'Connected to this SageSend network. Devices listed below are online now; request pairing and approve it on the other device.'
+                : 'Not connected to the SageSend network. Connect the phone to a nearby desktop below first; both devices must use the same server.'}
+            </p>
+          </div>
+
           {/* Pairing Mode Switcher */}
           <div
             role="group"
@@ -333,31 +360,31 @@ export function PairDeviceModal({
                     </div>
                   </div>
                   <label className="block text-xs font-medium text-[#111110] dark:text-[#F5F1E8]">
-                    Private Hotspot / LAN Host &amp; Port
+                    SageSend server host &amp; port
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={hotspotHost}
                       onChange={(e) => setHotspotHost(e.target.value)}
-                      placeholder="192.168.43.1:2001"
+                      placeholder="192.168.1.20:3000"
                       className="flex-1 px-3 py-2 text-xs font-mono-tabular rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#FAF8F3] dark:bg-[#0A0A0A] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#0B0B0A] dark:focus:border-[#F5F1E8]"
                     />
                     {networkInfo?.lanIps?.[0] && (
                       <button
                         type="button"
                         onClick={() =>
-                          setHotspotHost(`${networkInfo.lanIps[0]}:2001`)
+                          setHotspotHost(`${networkInfo.lanIps[0]}:${networkInfo.port || 3000}`)
                         }
                         className="px-3 py-2 text-xs font-medium rounded-xl border border-[#D5CFC2] dark:border-[#262624] text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414] whitespace-nowrap cursor-pointer"
                       >
-                        Use Detected LAN IP
+                        Use Detected Service IP
                       </button>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[11px] text-[#6B675E] dark:text-[#9A958B]">
-                      2-Step Private Hotspot: Scan QR #1 to join Wi-Fi, then QR #2 to pair offline.
+                      Join the active Wi-Fi/hotspot first. Scan QR #2 inside SageSend to pair; it points to the service on port {networkInfo?.port || 3000}.
                     </p>
                     <button
                       type="button"
@@ -482,6 +509,42 @@ export function PairDeviceModal({
               </p>
             )}
           </form>
+
+          <div className="space-y-2.5 pt-2 border-t border-[#E2DDD1] dark:border-[#1F1F1E]">
+            <div className="text-xs font-semibold text-[#111110] dark:text-[#F5F1E8]">
+              Available devices to pair ({onlinePeers.length})
+            </div>
+            {onlinePeers.length === 0 ? (
+              <p className="text-xs text-[#6B675E] dark:text-[#9A958B]">
+                Open SageSend on the other device and connect it to this same server.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {onlinePeers.map((peer) => (
+                  <div
+                    key={peer.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000]"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#111110] dark:text-[#F5F1E8] truncate">
+                        {peer.name}
+                      </div>
+                      <div className="text-[11px] text-[#6B675E] dark:text-[#9A958B]">
+                        {peer.platform} · {peer.ip}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSubmitPairCode(peer.pairCode, pairingMode)}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer whitespace-nowrap"
+                    >
+                      Request pairing
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Active Paired Devices */}
           <div className="space-y-2.5 pt-2 border-t border-[#E2DDD2] dark:border-[#1F1F1E]">

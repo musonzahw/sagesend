@@ -4,11 +4,14 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
+import * as dgram from 'dgram';
 import { WebSocketServer, WebSocket } from 'ws';
 import swaggerUi from 'swagger-ui-express';
 import { streamFilesAsZip, ZipEntrySource } from './zipStream';
 
 const PORT = Number(process.env.PORT) || 3000;
+const DISCOVERY_PORT = 53318;
+const DISCOVERY_GROUP = '224.0.0.167';
 const VAULT_DIR = path.join(os.tmpdir(), 'sagesend-vault');
 
 if (!fs.existsSync(VAULT_DIR)) {
@@ -624,6 +627,10 @@ async function startServer() {
           fromPeerName: session.senderName,
           fileName: session.fileName,
           fileSize: session.fileSize,
+          mimeType: session.mimeType,
+          hasPin: Boolean(session.pin),
+          maxDownloads: session.maxDownloads,
+          encrypted: Boolean(session.encrypted),
           downloadPath: `/d/${session.token}/${encodeURIComponent(session.safeName)}`,
           expiresAt: session.expiresAt,
         });
@@ -838,6 +845,87 @@ async function startServer() {
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
+  const discoverySocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  const discoveryId = crypto.randomUUID();
+  const discoveryAnnouncement = Buffer.from(
+    JSON.stringify({
+      app: 'sagesend',
+      type: 'announce',
+      version: 1,
+      id: discoveryId,
+      name: os.hostname(),
+      platform: os.platform(),
+      port: PORT,
+    })
+  );
+  let discoveryTimer: NodeJS.Timeout | undefined;
+  let discoverySocketBound = false;
+
+  discoverySocket.on('error', (error) => {
+    console.error('SageSend LAN discovery is unavailable:', error.message);
+    if (discoveryTimer) clearInterval(discoveryTimer);
+    discoveryTimer = undefined;
+    if (discoverySocketBound) {
+      discoverySocketBound = false;
+      discoverySocket.close();
+    }
+  });
+
+  discoverySocket.on('message', (message, remote) => {
+    try {
+      const request = JSON.parse(message.toString());
+      if (
+        request.app === 'sagesend' &&
+        request.type === 'discover' &&
+        request.version === 1
+      ) {
+        discoverySocket.send(
+          discoveryAnnouncement,
+          remote.port,
+          remote.address,
+          (error) => {
+            if (error) console.error('SageSend discovery response failed:', error.message);
+          }
+        );
+      }
+    } catch {
+      // Ignore unrelated multicast traffic.
+    }
+  });
+
+  discoverySocket.bind(DISCOVERY_PORT, () => {
+    discoverySocketBound = true;
+    try {
+      discoverySocket.addMembership(DISCOVERY_GROUP);
+      discoverySocket.setMulticastTTL(1);
+      const announce = () => {
+        discoverySocket.send(
+          discoveryAnnouncement,
+          DISCOVERY_PORT,
+          DISCOVERY_GROUP,
+          (error) => {
+            if (error) console.error('SageSend discovery announcement failed:', error.message);
+          }
+        );
+      };
+      announce();
+      discoveryTimer = setInterval(announce, 3000);
+    } catch (error) {
+      console.error(
+        'SageSend LAN discovery could not join the local network:',
+        error instanceof Error ? error.message : String(error)
+      );
+      discoverySocketBound = false;
+      discoverySocket.close();
+    }
+  });
+  server.on('close', () => {
+    if (discoveryTimer) clearInterval(discoveryTimer);
+    if (discoverySocketBound) {
+      discoverySocketBound = false;
+      discoverySocket.close();
+    }
+  });
 
   wss.on('connection', (socket, req) => {
     let registeredId: string | null = null;

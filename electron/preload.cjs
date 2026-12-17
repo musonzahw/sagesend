@@ -1,4 +1,9 @@
-const { ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('sagesendDesktop', {
+  saveToFolder: (request) => ipcRenderer.invoke('sagesend:save-to-folder', request),
+  openNetworkSettings: () => ipcRenderer.invoke('sagesend:open-network-settings'),
+});
 
 window.addEventListener('DOMContentLoaded', () => {
   const updateTheme = () => {

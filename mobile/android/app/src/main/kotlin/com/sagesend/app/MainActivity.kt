@@ -4,28 +4,65 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.net.wifi.WifiNetworkSpecifier
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.sagesend/hotspot"
     private val hotspotPermRequestCode = 4102
+    private val saveFolderRequestCode = 4103
+    private val wifiConnectPermissionRequestCode = 4104
     private var localHotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var pendingHotspotResult: MethodChannel.Result? = null
+    private var pendingFileSave: PendingFileSave? = null
+    private var pendingWifiJoin: PendingWifiJoin? = null
+    private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var boundWifiNetwork: Network? = null
+    private var pendingDeepLink: String? = null
+    private var discoveryMulticastLock: WifiManager.MulticastLock? = null
+
+    private data class PendingFileSave(
+        val url: String,
+        val fileName: String,
+        val result: MethodChannel.Result
+    )
+
+    private data class PendingWifiJoin(
+        val ssid: String,
+        val password: String,
+        val security: String,
+        val result: MethodChannel.Result
+    )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        pendingDeepLink = intent?.data?.toString()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
             when (call.method) {
+                "getInitialDeepLink" -> {
+                    result.success(pendingDeepLink)
+                    pendingDeepLink = null
+                }
                 "openHotspotSettings" -> {
                     result.success(openTetherSettings())
                 }
@@ -35,8 +72,265 @@ class MainActivity : FlutterActivity() {
                 "startLocalHotspot" -> {
                     startLocalHotspot(result)
                 }
+                "saveUrlToPickedFolder" -> {
+                    saveUrlToPickedFolder(call, result)
+                }
+                "connectToWifi" -> {
+                    connectToWifi(call, result)
+                }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val deepLink = intent.data?.toString() ?: return
+        pendingDeepLink = deepLink
+        flutterEngine?.let { engine ->
+            MethodChannel(engine.dartExecutor.binaryMessenger, channelName)
+                .invokeMethod("deepLink", deepLink)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        acquireDiscoveryMulticastLock()
+    }
+
+    override fun onStop() {
+        releaseDiscoveryMulticastLock()
+        super.onStop()
+    }
+
+    private fun acquireDiscoveryMulticastLock() {
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            ?: return
+        val lock = discoveryMulticastLock ?: wifiManager.createMulticastLock("SageSendDiscovery").also {
+            it.setReferenceCounted(false)
+            discoveryMulticastLock = it
+        }
+        if (!lock.isHeld) lock.acquire()
+    }
+
+    private fun releaseDiscoveryMulticastLock() {
+        discoveryMulticastLock?.let { if (it.isHeld) it.release() }
+    }
+
+    private fun saveUrlToPickedFolder(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result
+    ) {
+        val url = call.argument<String>("url")?.trim()
+        val requestedName = call.argument<String>("fileName")?.trim()
+        if (url.isNullOrEmpty() || requestedName.isNullOrEmpty()) {
+            result.error("INVALID_SAVE_REQUEST", "A valid download URL and filename are required.", null)
+            return
+        }
+        val parsedUrl = Uri.parse(url)
+        if (
+            (parsedUrl.scheme != "http" && parsedUrl.scheme != "https") ||
+            parsedUrl.host.isNullOrEmpty()
+        ) {
+            result.error("INVALID_SAVE_REQUEST", "A valid download URL and filename are required.", null)
+            return
+        }
+        if (pendingFileSave != null) {
+            result.error("SAVE_IN_PROGRESS", "Finish the current folder selection first.", null)
+            return
+        }
+
+        val safeName = requestedName.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+            .ifEmpty { "received-file" }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+        pendingFileSave = PendingFileSave(url, safeName, result)
+        try {
+            startActivityForResult(intent, saveFolderRequestCode)
+        } catch (error: Exception) {
+            pendingFileSave = null
+            result.error("FOLDER_PICKER_UNAVAILABLE", error.message, null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != saveFolderRequestCode) return
+
+        val request = pendingFileSave ?: return
+        pendingFileSave = null
+        val treeUri = data?.data
+        if (resultCode != RESULT_OK || treeUri == null) {
+            request.result.success(null)
+            return
+        }
+
+        Thread({
+            saveUrlIntoTree(treeUri, request)
+        }, "SageSend file save").start()
+    }
+
+    private fun saveUrlIntoTree(treeUri: Uri, request: PendingFileSave) {
+        var connection: HttpURLConnection? = null
+        var createdFile: Uri? = null
+        try {
+            val documentId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+            val extension = request.fileName.substringAfterLast('.', "")
+            val mimeType = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(extension.lowercase()) ?: "application/octet-stream"
+            createdFile = DocumentsContract.createDocument(
+                contentResolver,
+                parentUri,
+                mimeType,
+                request.fileName
+            ) ?: throw IOException("Could not create the file in the selected folder.")
+
+            connection = (URL(request.url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+            }
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                throw IOException("The download server returned HTTP $statusCode.")
+            }
+
+            val output = contentResolver.openOutputStream(createdFile, "w")
+                ?: throw IOException("Could not open the file in the selected folder.")
+            output.use { destination ->
+                connection.inputStream.use { source ->
+                    source.copyTo(destination, 64 * 1024)
+                }
+            }
+            runOnUiThread { request.result.success(request.fileName) }
+        } catch (error: Exception) {
+            createdFile?.let { DocumentsContract.deleteDocument(contentResolver, it) }
+            runOnUiThread {
+                request.result.error(
+                    "SAVE_FAILED",
+                    error.message ?: "Could not save the received file.",
+                    null
+                )
+            }
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun connectToWifi(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.error(
+                "WIFI_JOIN_UNSUPPORTED",
+                "Android 10 or later is required for in-app Wi-Fi joining. Join the network in Settings.",
+                null
+            )
+            return
+        }
+
+        val ssid = call.argument<String>("ssid")?.trim()
+        val password = call.argument<String>("password") ?: ""
+        val security = call.argument<String>("security") ?: "WPA"
+        if (ssid.isNullOrEmpty() || (security != "nopass" && password.length < 8)) {
+            result.error("INVALID_WIFI_PROFILE", "A valid SSID and Wi-Fi password are required.", null)
+            return
+        }
+        if (pendingWifiJoin != null) {
+            result.error("WIFI_JOIN_IN_PROGRESS", "A Wi-Fi connection request is already active.", null)
+            return
+        }
+
+        val permission = requiredHotspotPermission()
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            pendingWifiJoin = PendingWifiJoin(ssid, password, security, result)
+            requestPermissions(arrayOf(permission), wifiConnectPermissionRequestCode)
+            return
+        }
+        requestWifiNetwork(ssid, password, security, result)
+    }
+
+    private fun requestWifiNetwork(
+        ssid: String,
+        password: String,
+        security: String,
+        result: MethodChannel.Result
+    ) {
+        val connectivityManager =
+            getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (connectivityManager == null) {
+            result.error("WIFI_SERVICE_UNAVAILABLE", "Android connectivity service is unavailable.", null)
+            return
+        }
+
+        wifiNetworkCallback?.let { callback ->
+            try {
+                connectivityManager.unregisterNetworkCallback(callback)
+            } catch (_: IllegalArgumentException) {
+                // The system may already have released a previous Wi-Fi request.
+            }
+        }
+        connectivityManager.bindProcessToNetwork(null)
+
+        try {
+            val specifierBuilder = WifiNetworkSpecifier.Builder().setSsid(ssid)
+            if (security != "nopass") {
+                if (security == "WPA3") {
+                    specifierBuilder.setWpa3Passphrase(password)
+                } else {
+                    specifierBuilder.setWpa2Passphrase(password)
+                }
+            }
+
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .setNetworkSpecifier(specifierBuilder.build())
+                .build()
+
+            var completed = false
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (completed) return
+                    completed = true
+                    boundWifiNetwork = network
+                    connectivityManager.bindProcessToNetwork(network)
+                    runOnUiThread { result.success(true) }
+                }
+
+                override fun onUnavailable() {
+                    if (completed) return
+                    completed = true
+                    wifiNetworkCallback = null
+                    runOnUiThread {
+                        result.error(
+                            "WIFI_JOIN_FAILED",
+                            "The Wi-Fi connection was cancelled or the network could not be joined.",
+                            null
+                        )
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (boundWifiNetwork == network) {
+                        boundWifiNetwork = null
+                        connectivityManager.bindProcessToNetwork(null)
+                    }
+                }
+            }
+            wifiNetworkCallback = callback
+            connectivityManager.requestNetwork(request, callback, 30000)
+        } catch (error: SecurityException) {
+            result.error("WIFI_PERMISSION_DENIED", error.message, null)
+        } catch (error: IllegalArgumentException) {
+            result.error("INVALID_WIFI_PROFILE", error.message, null)
         }
     }
 
@@ -191,20 +485,61 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == hotspotPermRequestCode) {
-            val pending = pendingHotspotResult
-            pendingHotspotResult = null
-            if (pending != null) {
-                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    launchLocalOnlyHotspot(pending)
-                } else {
-                    pending.error("PERMISSION_DENIED", "Nearby Wi-Fi / Location permission denied.", null)
+        when (requestCode) {
+            hotspotPermRequestCode -> {
+                val pending = pendingHotspotResult
+                pendingHotspotResult = null
+                if (pending != null) {
+                    if (grantResults.isNotEmpty() &&
+                        grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        launchLocalOnlyHotspot(pending)
+                    } else {
+                        pending.error(
+                            "PERMISSION_DENIED",
+                            "Nearby Wi-Fi / Location permission denied.",
+                            null
+                        )
+                    }
+                }
+            }
+            wifiConnectPermissionRequestCode -> {
+                val pending = pendingWifiJoin
+                pendingWifiJoin = null
+                if (pending != null) {
+                    if (grantResults.isNotEmpty() &&
+                        grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestWifiNetwork(
+                            pending.ssid,
+                            pending.password,
+                            pending.security,
+                            pending.result
+                        )
+                    } else {
+                        pending.result.error(
+                            "WIFI_PERMISSION_DENIED",
+                            "Nearby Wi-Fi permission was denied.",
+                            null
+                        )
+                    }
                 }
             }
         }
     }
 
     override fun onDestroy() {
+        releaseDiscoveryMulticastLock()
+        val connectivityManager =
+            getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        wifiNetworkCallback?.let { callback ->
+            try {
+                connectivityManager?.unregisterNetworkCallback(callback)
+            } catch (_: IllegalArgumentException) {
+                // The network callback may already have been removed by Android.
+            }
+        }
+        connectivityManager?.bindProcessToNetwork(null)
         localHotspotReservation?.close()
         super.onDestroy()
     }

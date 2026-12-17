@@ -68,8 +68,11 @@ class TransferEngineClient {
           // Ignore malformed signaling frames
         }
       }
-    } catch (_) {
-      // Coordinator unreachable (e.g. offline or standalone phone preview)
+    } catch (error) {
+      yield {
+        'type': 'connection:error',
+        'message': error.toString(),
+      };
     }
   }
 

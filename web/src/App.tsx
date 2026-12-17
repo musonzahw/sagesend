@@ -59,6 +59,9 @@ interface IncomingTransferReady {
   fromPeerName: string;
   fileName: string;
   fileSize: number;
+  downloadPath: string;
+  hasPin: boolean;
+  saveStatus?: string;
 }
 
 const HISTORY_STORAGE_KEY = 'sagesend_history_v1';
@@ -741,14 +744,25 @@ export default function App() {
           }
 
           if (msg.type === 'transfer:stored') {
+            const downloadPath = String(msg.downloadPath || '');
             setIncomingTransferReady({
               fromPeerName: String(msg.fromPeerName || 'Nearby device'),
               fileName: String(msg.fileName || 'Received file'),
               fileSize: Number(msg.fileSize || 0),
+              downloadPath,
+              hasPin: Boolean(msg.hasPin),
             });
             setActiveNav('links');
             void fetchLinks();
             playChime('offer', chimeRef.current);
+            if (window.sagesendDesktop && downloadPath.startsWith('/d/')) {
+              void saveIncomingToFolder(
+                downloadPath,
+                String(msg.fileName || 'Received file'),
+                Boolean(msg.hasPin),
+                Boolean(msg.encrypted),
+              );
+            }
             return;
           }
 
@@ -1324,12 +1338,13 @@ export default function App() {
       navigator.clipboard?.writeText(hotspot.password).catch(() => {});
     }
     handleUpdateLocalDevice({ transport: hotspot.sendingProfile || 'lan-wifi' });
-    if (hotspot.pairCode && hotspot.pairCode.length === 6 && hotspot.pairCode !== localDevice.pairCode) {
-      handleSubmitPairCode(hotspot.pairCode, 'hotspot-lan');
-    }
     if (hotspot.ownerPeerId && hotspot.ownerPeerId !== localDevice.id) {
       setSelectedTargetIds([hotspot.ownerPeerId]);
     }
+    setPairFeedback({
+      tone: 'neutral',
+      text: `Wi-Fi details copied for ${hotspot.ssid}. Join it in system Wi-Fi settings first, then tap the device on Radar to request pairing.`,
+    });
   };
 
   const handleStartHotspotSend = async (
@@ -1404,6 +1419,55 @@ export default function App() {
         },
         ...prev,
       ]);
+    }
+  };
+
+  const saveIncomingToFolder = async (
+    downloadPath: string,
+    fileName: string,
+    hasPin: boolean,
+    encrypted: boolean,
+  ) => {
+    const desktop = window.sagesendDesktop;
+    if (!desktop) return;
+
+    const downloadUrl = new URL(downloadPath, window.location.origin);
+    if (hasPin) {
+      const pin = window.prompt(`Enter the transfer PIN for ${fileName}`);
+      if (pin === null) {
+        setIncomingTransferReady((current) =>
+          current ? { ...current, saveStatus: 'Save cancelled.' } : current,
+        );
+        return;
+      }
+      downloadUrl.searchParams.set('pin', pin);
+    }
+
+    try {
+      const result = await desktop.saveToFolder({
+        url: downloadUrl.toString(),
+        fileName,
+      });
+      setIncomingTransferReady((current) =>
+        current
+          ? {
+              ...current,
+              saveStatus: result.canceled
+                ? 'Save cancelled.'
+                : `Saved ${encrypted ? 'encrypted ' : ''}${result.fileName || fileName} to the selected folder.`,
+            }
+          : current,
+      );
+    } catch (error) {
+      setIncomingTransferReady((current) =>
+        current
+          ? {
+              ...current,
+              saveStatus:
+                error instanceof Error ? error.message : 'Could not save this file.',
+            }
+          : current,
+      );
     }
   };
 
@@ -1636,6 +1700,8 @@ export default function App() {
         localDeviceName={localDevice.name}
         customHotspot={customHotspot}
         networkInfo={networkInfo}
+        coordinatorConnected={wsConnected}
+        onlinePeers={peers.filter((p) => p.id !== localDevice.id && !p.isPaired)}
         pairedPeers={peers.filter((p) => p.id !== localDevice.id && p.isPaired)}
         pairFeedback={pairFeedback}
         onClose={() => setPairModalOpen(false)}
@@ -1686,6 +1752,11 @@ export default function App() {
           <p className="mt-1 truncate text-xs text-[#6B675E] dark:text-[#9A958B]">
             {incomingTransferReady.fileName} · {formatBytes(incomingTransferReady.fileSize)}
           </p>
+          {incomingTransferReady.saveStatus && (
+            <p className="mt-1 text-xs text-[#6B675E] dark:text-[#9A958B]" role="status">
+              {incomingTransferReady.saveStatus}
+            </p>
+          )}
           <div className="mt-3 flex justify-end gap-2">
             <button
               type="button"

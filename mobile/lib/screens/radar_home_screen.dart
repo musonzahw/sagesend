@@ -14,11 +14,15 @@ class HotspotSendCommand {
     required this.profile,
     this.encrypt = false,
     this.bundleAsZip = false,
+    this.targetPeerId,
+    this.targetPeerName,
   });
 
   final TransportMode profile;
   final bool encrypt;
   final bool bundleAsZip;
+  final String? targetPeerId;
+  final String? targetPeerName;
 }
 
 class RadarHomeScreen extends StatefulWidget {
@@ -35,6 +39,7 @@ class RadarHomeScreen extends StatefulWidget {
     required this.tasks,
     required this.chimeEnabled,
     required this.onToggleTarget,
+    required this.onRadarPeerTap,
     required this.onVisibilityChanged,
     required this.onTransportChanged,
     required this.onToggleChime,
@@ -58,6 +63,7 @@ class RadarHomeScreen extends StatefulWidget {
   final List<TransferTask> tasks;
   final bool chimeEnabled;
   final void Function(String targetId) onToggleTarget;
+  final void Function(PeerDevice peer) onRadarPeerTap;
   final void Function(VisibilityMode visibility) onVisibilityChanged;
   final void Function(TransportMode mode) onTransportChanged;
   final VoidCallback onToggleChime;
@@ -91,11 +97,23 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
         _encryptE2EE = cmd.encrypt;
         _bundleAsZip = cmd.encrypt ? false : cmd.bundleAsZip;
       });
-      if (_queued.isEmpty) {
-        await _pickFiles();
-      }
-      if (mounted && _queued.isNotEmpty) {
-        await _startTransfers();
+      try {
+        if (_queued.isEmpty) {
+          await _pickFiles();
+        }
+        if (mounted && _queued.isNotEmpty) {
+          await _startTransfers(
+            targetPeerId: cmd.targetPeerId,
+            targetPeerName: cmd.targetPeerName,
+            mode: cmd.profile,
+          );
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not start transfer: $error')),
+          );
+        }
       }
     });
   }
@@ -140,12 +158,26 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
     setState(() => _watchFolderPath = dirPath);
   }
 
-  Future<void> _streamSingleFiles(List<File> files) async {
+  Future<void> _streamSingleFiles(
+    List<File> files, {
+    String? targetPeerId,
+    String? targetPeerName,
+    TransportMode? mode,
+  }) async {
     final remotePeers = widget.peers
-        .where((p) => p.id != widget.localDeviceId && widget.selectedTargetIds.contains(p.id))
+        .where((p) =>
+            p.id != widget.localDeviceId &&
+            widget.selectedTargetIds.contains(p.id))
         .toList();
 
-    final targets = remotePeers.isEmpty ? [null] : remotePeers;
+    final targets = targetPeerId != null
+        ? [(id: targetPeerId, name: targetPeerName ?? 'Nearby device')]
+        : remotePeers.isEmpty
+            ? [(id: null, name: 'Local HTTP Vault')]
+            : remotePeers
+                .map((peer) => (id: peer.id, name: peer.name))
+                .toList();
+    final transferMode = mode ?? widget.transport;
     final completedIds = <String>[];
 
     for (final target in targets) {
@@ -153,17 +185,17 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
         String? lastId;
         await for (final task in widget.client.streamLargeFile(
           file: file,
-          mode: widget.transport,
+          mode: transferMode,
           senderPeerId: widget.localDeviceId,
           senderName: widget.localDeviceName,
-          targetPeerId: target?.id,
-          targetPeerName: target?.name ?? 'Local HTTP Vault',
+          targetPeerId: target.id,
+          targetPeerName: target.name,
           encrypted: _encryptE2EE,
         )) {
           lastId = task.id;
           widget.onTaskUpdated(task);
         }
-        if (lastId != null && target == null) {
+        if (lastId != null && target.id == null) {
           completedIds.add(lastId);
         }
       }
@@ -184,17 +216,28 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
     }
   }
 
-  Future<void> _startTransfers() async {
+  Future<void> _startTransfers({
+    String? targetPeerId,
+    String? targetPeerName,
+    TransportMode? mode,
+  }) async {
     final files = List<File>.from(_queued);
     setState(() => _queued.clear());
-    await _streamSingleFiles(files);
+    await _streamSingleFiles(
+      files,
+      targetPeerId: targetPeerId,
+      targetPeerName: targetPeerName,
+      mode: mode,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final remotePeers = widget.peers.where((p) => p.id != widget.localDeviceId).toList();
-    final formattedPair = '${widget.localPairCode.substring(0, 3)} ${widget.localPairCode.substring(3)}';
+    final remotePeers =
+        widget.peers.where((p) => p.id != widget.localDeviceId).toList();
+    final formattedPair =
+        '${widget.localPairCode.substring(0, 3)} ${widget.localPairCode.substring(3)}';
 
     final progressByPeer = <String, double>{};
     for (final task in widget.tasks) {
@@ -222,7 +265,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                     children: [
                       Text(
                         'Unified local & proximity file transfer',
-                        style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -241,19 +285,28 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                       OutlinedButton.icon(
                         onPressed: widget.onToggleChime,
                         icon: Icon(
-                          widget.chimeEnabled ? Icons.volume_up : Icons.volume_off,
+                          widget.chimeEnabled
+                              ? Icons.volume_up
+                              : Icons.volume_off,
                           size: 16,
                         ),
                         label: Text(widget.chimeEnabled ? 'Chime On' : 'Muted'),
                       ),
                       SegmentedButton<VisibilityMode>(
                         segments: const [
-                          ButtonSegment(value: VisibilityMode.everyone, label: Text('Everyone')),
-                          ButtonSegment(value: VisibilityMode.contacts, label: Text('Contacts')),
-                          ButtonSegment(value: VisibilityMode.hidden, label: Text('Hidden')),
+                          ButtonSegment(
+                              value: VisibilityMode.everyone,
+                              label: Text('Everyone')),
+                          ButtonSegment(
+                              value: VisibilityMode.contacts,
+                              label: Text('Contacts')),
+                          ButtonSegment(
+                              value: VisibilityMode.hidden,
+                              label: Text('Hidden')),
                         ],
                         selected: {widget.visibility},
-                        onSelectionChanged: (set) => widget.onVisibilityChanged(set.first),
+                        onSelectionChanged: (set) =>
+                            widget.onVisibilityChanged(set.first),
                       ),
                       OutlinedButton.icon(
                         onPressed: widget.onOpenHotspotSheet,
@@ -291,10 +344,14 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                       width: 260,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: active ? theme.colorScheme.primary : theme.colorScheme.surface,
+                        color: active
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.surface,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: active ? theme.colorScheme.primary : theme.dividerColor,
+                          color: active
+                              ? theme.colorScheme.primary
+                              : theme.dividerColor,
                         ),
                       ),
                       child: Column(
@@ -304,14 +361,18 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                             m.label,
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: active ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface,
+                              color: active
+                                  ? theme.colorScheme.onPrimary
+                                  : theme.colorScheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             m.protocol,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: (active ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface)
+                              color: (active
+                                      ? theme.colorScheme.onPrimary
+                                      : theme.colorScheme.onSurface)
                                   .withAlpha(184),
                             ),
                           ),
@@ -326,7 +387,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
               // Multi-Target Destination Selector
               Text(
                 'Destination Targets (tap multiple peers to broadcast)',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -340,7 +402,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                   ),
                   for (final peer in remotePeers)
                     ChoiceChip(
-                      label: Text('${peer.name} (${peer.isPaired ? "Paired · " : ""}${peer.platform})'),
+                      label: Text(
+                          '${peer.name} (${peer.isPaired ? "Paired · " : ""}${peer.platform})'),
                       selected: widget.selectedTargetIds.contains(peer.id),
                       onSelected: (_) => widget.onToggleTarget(peer.id),
                     ),
@@ -355,7 +418,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                 progressByPeer: progressByPeer,
                 visibility: widget.visibility,
                 transport: widget.transport,
-                onToggleTarget: widget.onToggleTarget,
+                onPeerTap: widget.onRadarPeerTap,
               ),
               const SizedBox(height: 20),
 
@@ -375,7 +438,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: _dragging ? theme.colorScheme.secondary : theme.colorScheme.surface,
+                    color: _dragging
+                        ? theme.colorScheme.secondary
+                        : theme.colorScheme.surface,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: theme.dividerColor),
                   ),
@@ -388,14 +453,16 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                           color: theme.colorScheme.primary,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(Icons.upload_rounded, color: theme.colorScheme.onPrimary),
+                        child: Icon(Icons.upload_rounded,
+                            color: theme.colorScheme.onPrimary),
                       ),
                       const SizedBox(height: 12),
                       Text(
                         _queued.isEmpty
                             ? 'Drop files here, watch a folder, or browse to stream'
                             : '${_queued.length} files ready to stream',
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 14),
                       Wrap(
@@ -414,15 +481,21 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                           ),
                           if (_queued.length > 1)
                             FilterChip(
-                              avatar: const Icon(Icons.archive_outlined, size: 16),
+                              avatar:
+                                  const Icon(Icons.archive_outlined, size: 16),
                               label: const Text('Streaming .zip Bundle'),
                               selected: _bundleAsZip,
-                              onSelected: _encryptE2EE ? null : (v) => setState(() => _bundleAsZip = v),
+                              onSelected: _encryptE2EE
+                                  ? null
+                                  : (v) => setState(() => _bundleAsZip = v),
                             ),
                           OutlinedButton.icon(
                             onPressed: _toggleWatchFolder,
-                            icon: const Icon(Icons.folder_copy_outlined, size: 16),
-                            label: Text(_watchFolderPath == null ? 'Watch Folder' : 'Stop Watching'),
+                            icon: const Icon(Icons.folder_copy_outlined,
+                                size: 16),
+                            label: Text(_watchFolderPath == null
+                                ? 'Watch Folder'
+                                : 'Stop Watching'),
                           ),
                         ],
                       ),
@@ -446,7 +519,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                           FilledButton.icon(
                             onPressed: _queued.isEmpty ? null : _startTransfers,
                             icon: const Icon(Icons.send, size: 18),
-                            label: Text(_queued.isEmpty ? 'Queue Empty' : 'Start Transfer'),
+                            label: Text(_queued.isEmpty
+                                ? 'Queue Empty'
+                                : 'Start Transfer'),
                           ),
                         ],
                       ),
@@ -476,7 +551,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                             child: Text(
                               '${task.fileName}${task.encrypted ? ' · E2EE' : ''}',
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                              style: theme.textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                           ),
                           Text(
@@ -486,7 +562,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      LinearProgressIndicator(value: task.progress, minHeight: 5),
+                      LinearProgressIndicator(
+                          value: task.progress, minHeight: 5),
                       if (task.httpUrl != null) ...[
                         const SizedBox(height: 12),
                         Row(

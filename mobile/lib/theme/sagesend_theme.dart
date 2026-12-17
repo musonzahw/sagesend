@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class SageSendTheme {
   static const warmIvory = Color(0xFFF7F4ED);
@@ -19,14 +18,15 @@ class SageSendTheme {
 
   static ThemeData light() {
     final base = ThemeData.light(useMaterial3: true);
-    final manrope = GoogleFonts.manropeTextTheme(base.textTheme).apply(
+    final inter = base.textTheme.apply(
+      fontFamily: 'Inter',
       bodyColor: inkLight,
       displayColor: inkLight,
     );
 
     return base.copyWith(
       scaffoldBackgroundColor: warmIvory,
-      textTheme: manrope,
+      textTheme: inter,
       dividerColor: warmBorder,
       colorScheme: const ColorScheme.light(
         surface: warmCard,
@@ -36,12 +36,13 @@ class SageSendTheme {
         onSecondary: inkLight,
         onSurface: inkLight,
       ),
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: warmIvory,
         foregroundColor: inkLight,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        titleTextStyle: GoogleFonts.manrope(
+        titleTextStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 20,
           fontWeight: FontWeight.w700,
           color: inkLight,
@@ -51,18 +52,28 @@ class SageSendTheme {
         style: FilledButton.styleFrom(
           backgroundColor: pitchBlack,
           foregroundColor: warmIvory,
-          textStyle: GoogleFonts.manrope(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: inkLight,
           side: const BorderSide(color: warmBorder),
-          textStyle: GoogleFonts.manrope(fontWeight: FontWeight.w600, fontSize: 13),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
     );
@@ -70,14 +81,15 @@ class SageSendTheme {
 
   static ThemeData dark() {
     final base = ThemeData.dark(useMaterial3: true);
-    final manrope = GoogleFonts.manropeTextTheme(base.textTheme).apply(
+    final inter = base.textTheme.apply(
+      fontFamily: 'Inter',
       bodyColor: ivoryButton,
       displayColor: ivoryButton,
     );
 
     return base.copyWith(
       scaffoldBackgroundColor: pureBlack,
-      textTheme: manrope,
+      textTheme: inter,
       dividerColor: darkBorder,
       colorScheme: const ColorScheme.dark(
         surface: darkCard,
@@ -87,12 +99,13 @@ class SageSendTheme {
         onSecondary: ivoryButton,
         onSurface: ivoryButton,
       ),
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: pureBlack,
         foregroundColor: ivoryButton,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        titleTextStyle: GoogleFonts.manrope(
+        titleTextStyle: TextStyle(
+          fontFamily: 'Inter',
           fontSize: 20,
           fontWeight: FontWeight.w700,
           color: ivoryButton,
@@ -102,18 +115,28 @@ class SageSendTheme {
         style: FilledButton.styleFrom(
           backgroundColor: ivoryButton,
           foregroundColor: pureBlack,
-          textStyle: GoogleFonts.manrope(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: ivoryButton,
           side: const BorderSide(color: darkBorder),
-          textStyle: GoogleFonts.manrope(fontWeight: FontWeight.w600, fontSize: 13),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
     );
