@@ -36,11 +36,29 @@ class TransferEngineClient {
     coordinatorBaseUrl = trimmed;
   }
 
-  Future<String?> findReachableCoordinator(Iterable<String> urls) async {
+  static bool isLoopbackUrl(String url) {
+    final uri = Uri.tryParse(url.contains('://') ? url : 'http://$url');
+    if (uri == null) return false;
+    final address = InternetAddress.tryParse(uri.host);
+    return uri.host.toLowerCase() == 'localhost' ||
+        (address?.isLoopback ?? false);
+  }
+
+  Future<String?> findReachableCoordinator(
+    Iterable<String> urls, {
+    bool allowLoopback = true,
+  }) async {
     for (final url in urls) {
       try {
+        final uri = Uri.parse(url);
+        final isLoopback = isLoopbackUrl(url);
+        if (!uri.hasAuthority ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            (isLoopback && !allowLoopback)) {
+          continue;
+        }
         final response = await http
-            .get(Uri.parse('$url/api/network-info'))
+            .get(uri.resolve('/api/network-info'))
             .timeout(const Duration(seconds: 2));
         if (response.statusCode != 200) continue;
         final payload = jsonDecode(response.body);

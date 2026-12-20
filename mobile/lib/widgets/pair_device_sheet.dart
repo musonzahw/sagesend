@@ -527,7 +527,7 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
                       const SizedBox(height: 8),
                       Text(
                         widget.discoveryError ??
-                            'Searching for the SageSend desktop. Keep the phone hotspot on and connect the desktop to that Wi-Fi.',
+                            'Searching for the desktop. Keep both devices on the same Wi-Fi/hotspot. If they still cannot see each other, check the desktop firewall and Wi-Fi client isolation.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurface.withAlpha(178),
                         ),
@@ -586,13 +586,6 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
                           label: const Text('Emulator · 10.0.2.2:3000'),
                           onPressed: () {
                             _serverCtrl.text = 'http://10.0.2.2:3000';
-                            widget.onUpdateCoordinatorUrl(_serverCtrl.text);
-                          },
-                        ),
-                        ActionChip(
-                          label: const Text('ADB Reverse · 127.0.0.1:3000'),
-                          onPressed: () {
-                            _serverCtrl.text = 'http://127.0.0.1:3000';
                             widget.onUpdateCoordinatorUrl(_serverCtrl.text);
                           },
                         ),

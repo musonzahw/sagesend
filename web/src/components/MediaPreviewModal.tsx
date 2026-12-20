@@ -120,7 +120,7 @@ export function MediaPreviewModal({ target, defaultPassphrase, onClose }: MediaP
               <a
                 href={target.encrypted ? activeMediaSrc : `${target.downloadUrl}${unlockedPin ? `?pin=${encodeURIComponent(unlockedPin)}` : ''}`}
                 download={target.fileName}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{target.encrypted ? 'Save Decrypted' : 'Download'}</span>
@@ -159,7 +159,7 @@ export function MediaPreviewModal({ target, defaultPassphrase, onClose }: MediaP
             />
             <button
               type="submit"
-              className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+              className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
             >
               Unlock Stream
             </button>
@@ -189,7 +189,7 @@ export function MediaPreviewModal({ target, defaultPassphrase, onClose }: MediaP
               <button
                 type="submit"
                 disabled={decrypting}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer disabled:opacity-50"
               >
                 {decrypting ? 'Decrypting...' : 'Decrypt & Preview'}
               </button>

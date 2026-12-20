@@ -150,7 +150,7 @@ export function PairDeviceModal({
               <button
                 type="button"
                 onClick={() => void handleOpenNetworkSettings()}
-                className="shrink-0 rounded-xl bg-[#0B0B0A] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+                className="shrink-0 rounded-xl bg-[#4169E1] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
               >
                 Open Wi-Fi settings
               </button>
@@ -185,7 +185,7 @@ export function PairDeviceModal({
             {onlinePeers.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[#D5CFC2] px-3.5 py-3 text-xs leading-relaxed text-[#6B675E] dark:border-[#262624] dark:text-[#9A958B]">
                 {coordinatorConnected
-                  ? 'No phone is connected yet. Join the phone hotspot on this computer, then open SageSend on the phone. It should appear here automatically.'
+                  ? 'No phone is connected yet. Join the same phone hotspot on both devices, then open SageSend on the phone. If it still does not appear, allow SageSend through the desktop firewall and disable Wi-Fi client/AP isolation.'
                   : 'The desktop service is reconnecting. Keep SageSend open and check that the phone and computer are on the same hotspot.'}
               </p>
             ) : (
@@ -206,7 +206,7 @@ export function PairDeviceModal({
                     <button
                       type="button"
                       onClick={() => onSubmitPairCode(peer.pairCode, 'hotspot-lan')}
-                      className="shrink-0 rounded-xl bg-[#0B0B0A] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+                      className="shrink-0 rounded-xl bg-[#4169E1] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
                     >
                       Connect
                     </button>
@@ -243,7 +243,7 @@ export function PairDeviceModal({
                       <button
                         type="button"
                         onClick={() => onSelectTarget(peer.id)}
-                        className="rounded-xl bg-[#0B0B0A] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+                        className="rounded-xl bg-[#4169E1] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
                       >
                         Open Transfer
                       </button>
@@ -313,7 +313,7 @@ export function PairDeviceModal({
                   <button
                     type="submit"
                     disabled={digits.length !== 6}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B0B0A] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] disabled:opacity-40 dark:bg-[#F5F1E8] dark:text-[#000000]"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#4169E1] px-3.5 py-2 text-xs font-semibold text-[#F7F4ED] disabled:opacity-40 dark:bg-[#4169E1] dark:text-white"
                   >
                     <QrCode className="h-3.5 w-3.5" />
                     Request pairing

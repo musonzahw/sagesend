@@ -63,6 +63,7 @@ class _SageSendAppState extends State<SageSendApp> {
   bool _coordinatorDiscoveryProbeActive = false;
   DateTime? _lastCoordinatorDiscoveryProbe;
   String? _discoveredCoordinatorUrl;
+  String? _savedCoordinatorUrl;
   ({String text, bool isError})? _pairFeedback;
   String? _pendingPairCode;
   PairingMode _pendingPairingMode = PairingMode.qrCode;
@@ -198,20 +199,36 @@ class _SageSendAppState extends State<SageSendApp> {
     }
 
     _lastCoordinatorDiscoveryProbe = now;
-    _coordinatorDiscoveryProbeActive = true;
     unawaited(_connectToDiscoveredCoordinator(devices));
   }
 
   Future<void> _connectToDiscoveredCoordinator(
     List<NearbyCoordinator> devices,
   ) async {
+    if (_coordinatorDiscoveryProbeActive) return;
+    _coordinatorDiscoveryProbeActive = true;
     try {
       final candidates = <String>{
         ...devices.map((device) => device.baseUrl),
+        if (_savedCoordinatorUrl != null) _savedCoordinatorUrl!,
         _client.coordinatorBaseUrl,
       };
-      final reachableUrl = await _client.findReachableCoordinator(candidates);
-      if (!mounted || reachableUrl == null) return;
+      final reachableUrl = await _client.findReachableCoordinator(
+        candidates,
+        allowLoopback: !_requiresRemoteCoordinator,
+      );
+      if (!mounted) return;
+      if (reachableUrl == null) {
+        setState(() {
+          _pairFeedback = (
+            text: devices.isEmpty
+                ? 'Waiting for the desktop. Join the phone hotspot from the desktop and keep SageSend open.'
+                : 'Found ${devices.first.name}, but its SageSend service did not respond. Check the Wi-Fi and desktop firewall.',
+            isError: false,
+          );
+        });
+        return;
+      }
       _discoveredCoordinatorUrl = reachableUrl;
 
       if (_sameCoordinator(reachableUrl, _client.coordinatorBaseUrl)) {
@@ -219,13 +236,17 @@ class _SageSendAppState extends State<SageSendApp> {
         return;
       }
 
-      final coordinator = devices.firstWhere(
-        (device) => _sameCoordinator(device.baseUrl, reachableUrl),
-        orElse: () => devices.first,
-      );
+      NearbyCoordinator? coordinator;
+      for (final device in devices) {
+        if (_sameCoordinator(device.baseUrl, reachableUrl)) {
+          coordinator = device;
+          break;
+        }
+      }
       setState(() {
         _pairFeedback = (
-          text: 'Found ${coordinator.name}. Connecting to SageSend…',
+          text:
+              'Found ${coordinator?.name ?? Uri.parse(reachableUrl).host}. Connecting to SageSend…',
           isError: false,
         );
       });
@@ -249,8 +270,12 @@ class _SageSendAppState extends State<SageSendApp> {
     final savedUrl = preferences.getString('sagesend_coordinator_url');
     if (savedUrl != null &&
         savedUrl.trim().isNotEmpty &&
-        _discoveredCoordinatorUrl == null) {
-      _client.updateCoordinatorUrl(savedUrl);
+        _discoveredCoordinatorUrl == null &&
+        (!_requiresRemoteCoordinator || !_isLoopbackUrl(savedUrl))) {
+      _savedCoordinatorUrl = savedUrl;
+      if (!_requiresRemoteCoordinator) {
+        _client.updateCoordinatorUrl(savedUrl);
+      }
       _myHotspot = CustomHotspotConfig(
         ownerPeerId: _deviceId,
         ownerName: _deviceName,
@@ -266,11 +291,30 @@ class _SageSendAppState extends State<SageSendApp> {
       );
     }
 
+    if (_requiresRemoteCoordinator) {
+      if (mounted) {
+        setState(() {
+          _pairFeedback = (
+            text: 'Searching for the SageSend desktop on this Wi-Fi…',
+            isError: false,
+          );
+        });
+      }
+      unawaited(_connectToDiscoveredCoordinator(_nearbyCoordinators));
+      return;
+    }
+
     _connectSignaling();
     final hotspots = await _client.fetchHotspots();
     if (mounted && hotspots.isNotEmpty) {
       setState(() => _sharedHotspots = hotspots);
     }
+  }
+
+  bool get _requiresRemoteCoordinator => !kIsWeb && Platform.isAndroid;
+
+  bool _isLoopbackUrl(String value) {
+    return TransferEngineClient.isLoopbackUrl(value);
   }
 
   String _detectPlatform() {
@@ -284,6 +328,21 @@ class _SageSendAppState extends State<SageSendApp> {
   }
 
   void _connectSignaling() {
+    if (_requiresRemoteCoordinator &&
+        _isLoopbackUrl(_client.coordinatorBaseUrl)) {
+      if (mounted) {
+        setState(() {
+          _coordinatorConnected = false;
+          _pairFeedback = (
+            text:
+                'Waiting for a reachable SageSend desktop. This phone cannot connect to its own 127.0.0.1 address.',
+            isError: false,
+          );
+        });
+      }
+      return;
+    }
+
     _wsSub?.cancel();
     if (_coordinatorConnected && mounted) {
       setState(() => _coordinatorConnected = false);

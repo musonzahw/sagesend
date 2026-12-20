@@ -8,6 +8,7 @@ class SageSendTheme {
   static const inkLight = Color(0xFF111110);
   static const mutedLight = Color(0xFF6B675E);
   static const pitchBlack = Color(0xFF0B0B0A);
+  static const royalBlue = Color(0xFF4169E1);
 
   static const pureBlack = Color(0xFF000000);
   static const darkCard = Color(0xFF0A0A0A);
@@ -30,8 +31,8 @@ class SageSendTheme {
       dividerColor: warmBorder,
       colorScheme: const ColorScheme.light(
         surface: warmCard,
-        primary: pitchBlack,
-        onPrimary: warmIvory,
+        primary: royalBlue,
+        onPrimary: Colors.white,
         secondary: warmSurface,
         onSecondary: inkLight,
         onSurface: inkLight,
@@ -50,8 +51,8 @@ class SageSendTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: pitchBlack,
-          foregroundColor: warmIvory,
+          backgroundColor: royalBlue,
+          foregroundColor: Colors.white,
           textStyle: const TextStyle(
             fontFamily: 'Inter',
             fontWeight: FontWeight.w600,
@@ -93,8 +94,8 @@ class SageSendTheme {
       dividerColor: darkBorder,
       colorScheme: const ColorScheme.dark(
         surface: darkCard,
-        primary: ivoryButton,
-        onPrimary: pureBlack,
+        primary: royalBlue,
+        onPrimary: Colors.white,
         secondary: darkSurface,
         onSecondary: ivoryButton,
         onSurface: ivoryButton,
@@ -113,8 +114,8 @@ class SageSendTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: ivoryButton,
-          foregroundColor: pureBlack,
+          backgroundColor: royalBlue,
+          foregroundColor: Colors.white,
           textStyle: const TextStyle(
             fontFamily: 'Inter',
             fontWeight: FontWeight.w600,

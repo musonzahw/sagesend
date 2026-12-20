@@ -127,7 +127,7 @@ export function HttpLinksView({
           <button
             type="button"
             onClick={onGoToTransfer}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
           >
             <span>Go to Transfer Workspace</span>
           </button>
@@ -217,7 +217,7 @@ export function HttpLinksView({
                           type="button"
                           onClick={() => void saveLinkToFolder(link)}
                           disabled={savingToken === link.token}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white hover:opacity-90 transition-opacity disabled:opacity-60"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>
@@ -232,7 +232,7 @@ export function HttpLinksView({
                         <a
                           href={link.downloadPath}
                           download={link.fileName}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white hover:opacity-90 transition-opacity"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Download</span>

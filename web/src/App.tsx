@@ -61,6 +61,7 @@ interface IncomingTransferReady {
   fileSize: number;
   downloadPath: string;
   hasPin: boolean;
+  encrypted: boolean;
   saveStatus?: string;
 }
 
@@ -751,24 +752,27 @@ export default function App() {
 
           if (msg.type === 'transfer:stored') {
             const downloadPath = String(msg.downloadPath || '');
+            const fileName = String(msg.fileName || 'Received file');
+            const hasPin = Boolean(msg.hasPin);
+            const encrypted = Boolean(msg.encrypted);
             setIncomingTransferReady({
               fromPeerName: String(msg.fromPeerName || 'Nearby device'),
-              fileName: String(msg.fileName || 'Received file'),
+              fileName,
               fileSize: Number(msg.fileSize || 0),
               downloadPath,
-              hasPin: Boolean(msg.hasPin),
+              hasPin,
+              encrypted,
+              saveStatus: hasPin ? 'Enter the transfer PIN to save this file.' : 'Saving to Downloads…',
             });
-            setActiveNav('links');
-            void fetchLinks();
-            playChime('offer', chimeRef.current);
-            if (window.sagesendDesktop && downloadPath.startsWith('/d/')) {
-              void saveIncomingToFolder(
+            if (downloadPath.startsWith('/d/') && (!hasPin || window.sagesendDesktop)) {
+              void saveIncomingToDownloads(
                 downloadPath,
-                String(msg.fileName || 'Received file'),
-                Boolean(msg.hasPin),
-                Boolean(msg.encrypted),
+                fileName,
+                hasPin,
+                encrypted,
               );
             }
+            playChime('offer', chimeRef.current);
             return;
           }
 
@@ -1417,14 +1421,13 @@ export default function App() {
     }
   };
 
-  const saveIncomingToFolder = async (
+  const saveIncomingToDownloads = async (
     downloadPath: string,
     fileName: string,
     hasPin: boolean,
     encrypted: boolean,
   ) => {
     const desktop = window.sagesendDesktop;
-    if (!desktop) return;
 
     const downloadUrl = new URL(downloadPath, window.location.origin);
     if (hasPin) {
@@ -1439,17 +1442,37 @@ export default function App() {
     }
 
     try {
-      const result = await desktop.saveToFolder({
-        url: downloadUrl.toString(),
-        fileName,
-      });
+      if (desktop) {
+        const result = await desktop.saveToDownloads({
+          url: downloadUrl.toString(),
+          fileName,
+        });
+        setIncomingTransferReady((current) =>
+          current
+            ? {
+                ...current,
+                saveStatus: result.canceled
+                  ? 'Save cancelled.'
+                  : `Saved ${encrypted ? 'encrypted ' : ''}${result.fileName || fileName} to Downloads.`,
+              }
+            : current,
+        );
+        return;
+      }
+
+      const link = document.createElement('a');
+      link.href = downloadUrl.toString();
+      link.download = fileName;
+      link.hidden = true;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       setIncomingTransferReady((current) =>
         current
           ? {
               ...current,
-              saveStatus: result.canceled
-                ? 'Save cancelled.'
-                : `Saved ${encrypted ? 'encrypted ' : ''}${result.fileName || fileName} to the selected folder.`,
+              saveStatus:
+                'Download started. Your browser saves to its configured Downloads folder.',
             }
           : current,
       );
@@ -1495,7 +1518,7 @@ export default function App() {
                 onClick={() => setActiveNav(item.id)}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                   activeNav === item.id
-                    ? 'border-[#0B0B0A] text-[#111110] dark:border-[#F5F1E8] dark:text-[#F5F1E8]'
+                    ? 'border-[#4169E1] text-[#3156C6] dark:border-[#4169E1] dark:text-[#7C9BFF]'
                     : 'border-transparent text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
                 }`}
               >
@@ -1509,7 +1532,7 @@ export default function App() {
             type="button"
             onClick={() => setIsDark((prev) => !prev)}
             aria-label={isDark ? 'Switch to Warm Ivory light mode' : 'Switch to Pure Black dark mode'}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span>{isDark ? 'Warm Ivory' : 'Pure Black'}</span>
@@ -1525,7 +1548,7 @@ export default function App() {
               onClick={() => setActiveNav(item.id)}
               className={`text-xs font-medium whitespace-nowrap shrink-0 py-1 border-b-2 cursor-pointer ${
                 activeNav === item.id
-                  ? 'border-[#0B0B0A] text-[#111110] dark:border-[#F5F1E8] dark:text-[#F5F1E8]'
+                  ? 'border-[#4169E1] text-[#3156C6] dark:border-[#4169E1] dark:text-[#7C9BFF]'
                   : 'border-transparent text-[#6B675E] dark:text-[#9A958B]'
               }`}
             >
@@ -1543,7 +1566,7 @@ export default function App() {
             className="mb-6 rounded-2xl border border-[#D8D1C3] bg-[#FAF8F3] dark:border-[#242422] dark:bg-[#0A0A0A] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white flex items-center justify-center shrink-0">
                 <Wifi className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -1593,7 +1616,7 @@ export default function App() {
                     );
                     setHotspotModalOpen(true);
                   }}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] transition-colors cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] transition-colors cursor-pointer"
                 >
                   Connect
                 </button>
@@ -1759,6 +1782,22 @@ export default function App() {
             </p>
           )}
           <div className="mt-3 flex justify-end gap-2">
+            {incomingTransferReady.hasPin && (
+              <button
+                type="button"
+                onClick={() =>
+                  void saveIncomingToDownloads(
+                    incomingTransferReady.downloadPath,
+                    incomingTransferReady.fileName,
+                    true,
+                    incomingTransferReady.encrypted,
+                  )
+                }
+                className="rounded-lg bg-[#4169E1] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3156C6]"
+              >
+                Save to Downloads
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIncomingTransferReady(null)}
@@ -1773,7 +1812,7 @@ export default function App() {
                 setIncomingTransferReady(null);
                 void fetchLinks();
               }}
-              className="rounded-lg bg-[#0B0B0A] px-3 py-1.5 text-xs font-semibold text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+              className="rounded-lg bg-[#4169E1] px-3 py-1.5 text-xs font-semibold text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
             >
               View received files
             </button>

@@ -154,7 +154,7 @@ export function StackBlueprintView() {
           href="/api/docs/"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] transition-colors whitespace-nowrap shrink-0"
         >
           <ExternalLink className="w-3.5 h-3.5" />
           <span>Open Swagger UI (/api/docs)</span>
@@ -258,7 +258,7 @@ export function StackBlueprintView() {
                 onClick={() => setTab(item.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   tab === item.id
-                    ? 'bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]'
+                    ? 'bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white'
                     : 'text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
                 }`}
               >

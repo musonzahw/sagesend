@@ -3,6 +3,10 @@ interface SageSendDesktopBridge {
     url: string;
     fileName: string;
   }): Promise<{ canceled: boolean; fileName?: string }>;
+  saveToDownloads(request: {
+    url: string;
+    fileName: string;
+  }): Promise<{ canceled: boolean; fileName?: string }>;
   openNetworkSettings(): Promise<boolean>;
 }
 

@@ -100,7 +100,7 @@ export function HistoryView({
                 onClick={() => setFilter(tab.id)}
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]'
+                    ? 'bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white'
                     : 'text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
                 }`}
               >
@@ -135,7 +135,7 @@ export function HistoryView({
           <button
             type="button"
             onClick={onGoToTransfer}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
           >
             <span>Start a Transfer</span>
           </button>
@@ -220,7 +220,7 @@ export function HistoryView({
                   <a
                     href={item.downloadUrl}
                     download={item.fileName}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download</span>

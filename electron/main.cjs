@@ -63,10 +63,7 @@ function createWindow(url) {
   });
 
   const appOrigin = new URL(url).origin;
-  ipcMain.handle('sagesend:save-to-folder', async (event, request) => {
-    if (event.sender !== mainWindow?.webContents) {
-      throw new Error('Untrusted request to save a file.');
-    }
+  const saveDownload = async (request, destination) => {
     if (
       !request ||
       typeof request.url !== 'string' ||
@@ -91,14 +88,6 @@ function createWindow(url) {
       throw new Error('The download filename is invalid.');
     }
 
-    const folderChoice = await dialog.showOpenDialog(mainWindow, {
-      properties: ['openDirectory'],
-      title: 'Choose a folder for this file',
-    });
-    if (folderChoice.canceled || folderChoice.filePaths.length === 0) {
-      return { canceled: true };
-    }
-
     const response = await fetch(downloadUrl, { redirect: 'error' });
     if (!response.ok) {
       throw new Error(
@@ -114,26 +103,68 @@ function createWindow(url) {
       throw new Error('The download server returned an empty response.');
     }
 
-    const outputPath = path.join(folderChoice.filePaths[0], safeName);
-    let outputCreated = false;
-    try {
-      const outputFile = await fs.open(outputPath, 'wx');
-      outputCreated = true;
-      await pipeline(
-        Readable.fromWeb(response.body),
-        outputFile.createWriteStream(),
-      );
-    } catch (error) {
-      if (outputCreated) {
-        await fs.unlink(outputPath);
+    const parsedName = path.parse(safeName);
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+      const fileName =
+        attempt === 0
+          ? safeName
+          : `${parsedName.name} (${attempt})${parsedName.ext}`;
+      const outputPath = path.join(destination, fileName);
+      let outputFile;
+      try {
+        outputFile = await fs.open(outputPath, 'wx');
+      } catch (error) {
+        if (error && error.code === 'EEXIST') continue;
+        throw error;
       }
-      if (error && error.code === 'EEXIST') {
-        throw new Error('A file with that name already exists in the selected folder.');
+
+      try {
+        await pipeline(
+          Readable.fromWeb(response.body),
+          outputFile.createWriteStream(),
+        );
+        return { canceled: false, fileName };
+      } catch (error) {
+        try {
+          await fs.unlink(outputPath);
+        } catch (cleanupError) {
+          if (cleanupError.code !== 'ENOENT') {
+            throw new Error(
+              'The download failed and its incomplete file could not be removed.',
+              { cause: cleanupError },
+            );
+          }
+        }
+        throw error;
       }
-      throw error;
     }
 
-    return { canceled: false, fileName: safeName };
+    throw new Error('Could not find an unused filename in the destination folder.');
+  };
+
+  const validateSender = (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      throw new Error('Untrusted request to save a file.');
+    }
+  };
+
+  ipcMain.handle('sagesend:save-to-folder', async (event, request) => {
+    validateSender(event);
+
+    const folderChoice = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openDirectory'],
+      title: 'Choose a folder for this file',
+    });
+    if (folderChoice.canceled || folderChoice.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    return saveDownload(request, folderChoice.filePaths[0]);
+  });
+
+  ipcMain.handle('sagesend:save-to-downloads', async (event, request) => {
+    validateSender(event);
+    return saveDownload(request, app.getPath('downloads'));
   });
 
   ipcMain.handle('sagesend:open-network-settings', async (event) => {

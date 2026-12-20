@@ -186,7 +186,7 @@ export function CustomHotspotModal({
                   onClick={() => setStep(id)}
                   className={`flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer disabled:opacity-45 ${
                     active
-                      ? 'bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000]'
+                      ? 'bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white'
                       : 'text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
                   }`}
                 >
@@ -365,7 +365,7 @@ export function CustomHotspotModal({
                               );
                             }
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
                         >
                           <Radio className="w-3.5 h-3.5" />
                           <span>{isSharingOwn ? 'Update shared Wi-Fi' : 'Share Wi-Fi'}</span>
@@ -489,7 +489,7 @@ export function CustomHotspotModal({
                                     });
                                 }
                               }}
-                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
                             >
                               Join Wi-Fi
                             </button>
@@ -529,7 +529,7 @@ export function CustomHotspotModal({
                 type="button"
                 disabled={!canSave}
                 onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white disabled:opacity-40 cursor-pointer"
               >
                 <span>Next: Connect Devices</span>
                 <ArrowRight className="w-3.5 h-3.5" />

@@ -61,7 +61,7 @@ export function IncomingPairModal({ request, onAccept, onDecline }: IncomingPair
             <button
               type="button"
               onClick={() => onAccept(request)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white hover:opacity-90 cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Confirm Pair</span>

@@ -476,7 +476,7 @@ export function RadarWorkspace({
                   onClick={() => onUpdateLocalDevice({ visibility: vis })}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg capitalize transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] shadow-xs'
+                      ? 'bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white shadow-xs'
                       : 'text-[#6B675E] dark:text-[#9A958B] hover:text-[#111110] dark:hover:text-[#F5F1E8]'
                   }`}
                 >
@@ -491,7 +491,7 @@ export function RadarWorkspace({
             onClick={onOpenHotspotModal}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isSharingHotspot || sharedHotspotsCount > 0
-                ? 'border-[#0B0B0A] dark:border-[#F5F1E8] bg-[#EFEAE0] dark:bg-[#141414] text-[#111110] dark:text-[#F5F1E8]'
+                ? 'border-[#4169E1] dark:border-[#7C9BFF] bg-[#EFEAE0] dark:bg-[#141414] text-[#111110] dark:text-[#F5F1E8]'
                 : 'border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#EFEAE0] dark:bg-[#0A0A0A] text-[#111110] dark:text-[#F5F1E8] hover:opacity-85'
             }`}
           >
@@ -508,7 +508,7 @@ export function RadarWorkspace({
           <button
             type="button"
             onClick={onOpenPairModal}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
             <span>Pair Device · {formattedPairCode}</span>
@@ -529,7 +529,7 @@ export function RadarWorkspace({
               onClick={() => onUpdateLocalDevice({ transport: modeKey })}
               className={`text-left p-4 rounded-2xl border transition-all duration-150 cursor-pointer ${
                 isSelected
-                  ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                  ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                   : 'bg-[#FAF8F3] text-[#111110] border-[#E2DDD2] hover:border-[#BDB5A6] dark:bg-[#0A0A0A] dark:text-[#F5F1E8] dark:border-[#1F1F1E] dark:hover:border-[#3A3A38]'
               }`}
             >
@@ -644,7 +644,7 @@ export function RadarWorkspace({
             {/* Pulsating & Flowing Radar Layers when Visible */}
             {localDevice.visibility !== 'hidden' && (
               <>
-                <div className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border border-dashed border-[#111110]/20 dark:border-[#F5F1E8]/20 animate-radar-orbit" />
+                <div className="pointer-events-none absolute w-[274px] h-[274px] rounded-full border border-dashed border-[#111110]/20 dark:border-[#7C9BFF]/20 animate-radar-orbit" />
 
                 <div
                   className="pointer-events-none absolute w-[308px] h-[308px] rounded-full animate-radar-sweep"
@@ -657,9 +657,9 @@ export function RadarWorkspace({
                   <div className="absolute left-1/2 top-0 h-1/2 w-[1.5px] -translate-x-1/2 bg-gradient-to-b from-[#0B0B0A]/45 to-transparent dark:from-[#F5F1E8]/55 dark:to-transparent" />
                 </div>
 
-                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#0B0B0A]/25 dark:border-[#F5F1E8]/30 bg-[#0B0B0A]/[0.025] dark:bg-[#F5F1E8]/[0.03] animate-radar-ring-1" />
-                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#0B0B0A]/20 dark:border-[#F5F1E8]/24 bg-[#0B0B0A]/[0.02] dark:bg-[#F5F1E8]/[0.025] animate-radar-ring-2" />
-                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#0B0B0A]/15 dark:border-[#F5F1E8]/18 bg-[#0B0B0A]/[0.015] dark:bg-[#F5F1E8]/[0.02] animate-radar-ring-3" />
+                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#4169E1]/25 dark:border-[#7C9BFF]/30 bg-[#4169E1]/[0.025] dark:bg-[#4169E1]/[0.03] animate-radar-ring-1" />
+                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#4169E1]/20 dark:border-[#7C9BFF]/24 bg-[#4169E1]/[0.02] dark:bg-[#4169E1]/[0.025] animate-radar-ring-2" />
+                <div className="pointer-events-none absolute w-[312px] h-[312px] rounded-full border border-[#4169E1]/15 dark:border-[#7C9BFF]/18 bg-[#4169E1]/[0.015] dark:bg-[#4169E1]/[0.02] animate-radar-ring-3" />
               </>
             )}
 
@@ -699,7 +699,7 @@ export function RadarWorkspace({
             {/* Center Node: This Device */}
             <div className="relative z-10 flex flex-col items-center text-center">
               <div
-                className={`w-14 h-14 rounded-2xl bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] flex items-center justify-center shadow-sm ${
+                className={`w-14 h-14 rounded-2xl bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white flex items-center justify-center shadow-sm ${
                   localDevice.visibility !== 'hidden' ? 'animate-radar-core' : 'opacity-65'
                 }`}
               >
@@ -746,7 +746,7 @@ export function RadarWorkspace({
                   onClick={() => onPeerTap(peer)}
                   className={`absolute z-20 flex flex-col items-center gap-1 p-2 rounded-xl border transition-colors cursor-pointer ${
                     selected
-                      ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8] shadow-md'
+                      ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF] shadow-md'
                       : 'bg-[#FAF8F3] text-[#111110] border-[#D5CFC2] hover:border-[#111110] dark:bg-[#0A0A0A] dark:text-[#F5F1E8] dark:border-[#2B2B29] dark:hover:border-[#F5F1E8]'
                   }`}
                 >
@@ -800,7 +800,7 @@ export function RadarWorkspace({
                 onClick={() => onToggleTarget('http-vault')}
                 className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   isHttpVaultTarget
-                    ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                    ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                     : 'bg-[#F7F4ED] text-[#111110] border-[#E2DDD2] hover:border-[#BDB5A6] dark:bg-[#121212] dark:text-[#F5F1E8] dark:border-[#1F1F1E]'
                 }`}
               >
@@ -833,7 +833,7 @@ export function RadarWorkspace({
                     }
                     className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       selected
-                        ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                        ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                         : 'bg-[#F7F4ED] text-[#111110] border-[#E2DDD2] hover:border-[#BDB5A6] dark:bg-[#121212] dark:text-[#F5F1E8] dark:border-[#1F1F1E]'
                     }`}
                   >
@@ -886,7 +886,7 @@ export function RadarWorkspace({
                 onClick={handleToggleWatchFolder}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                   watchFolderName
-                    ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                    ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                     : 'border-[#D5CFC2] dark:border-[#262624] text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414]'
                 }`}
               >
@@ -1000,7 +1000,7 @@ export function RadarWorkspace({
               }}
               className={`rounded-2xl border border-dashed transition-all duration-150 p-5 min-h-[185px] flex flex-col justify-center ${
                 isDragging
-                  ? 'border-[#0B0B0A] bg-[#EFEAE0] dark:border-[#F5F1E8] dark:bg-[#141414]'
+                  ? 'border-[#4169E1] bg-[#EFEAE0] dark:border-[#7C9BFF] dark:bg-[#141414]'
                   : 'border-[#D5CFC2] bg-[#F7F4ED] dark:border-[#262624] dark:bg-[#000000]'
               } ${queuedFiles.length === 0 ? 'cursor-pointer hover:border-[#111110] dark:hover:border-[#F5F1E8]' : ''}`}
             >
@@ -1078,7 +1078,7 @@ export function RadarWorkspace({
                     placeholder="None"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
-                    className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] placeholder:text-[#9C968A] focus:outline-none focus:border-[#0B0B0A] dark:focus:border-[#F5F1E8] font-mono-tabular"
+                    className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] placeholder:text-[#9C968A] focus:outline-none focus:border-[#4169E1] dark:focus:border-[#F5F1E8] font-mono-tabular"
                   />
                 </div>
               </div>
@@ -1090,7 +1090,7 @@ export function RadarWorkspace({
                 <select
                   value={maxDownloads}
                   onChange={(e) => setMaxDownloads(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#0B0B0A] dark:focus:border-[#F5F1E8]"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#4169E1] dark:focus:border-[#F5F1E8]"
                 >
                   <option value={1}>1 download (Burn)</option>
                   <option value={5}>5 downloads</option>
@@ -1106,7 +1106,7 @@ export function RadarWorkspace({
                 <select
                   value={expiresInMinutes}
                   onChange={(e) => setExpiresInMinutes(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#0B0B0A] dark:focus:border-[#F5F1E8]"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2DDD2] dark:border-[#1F1F1E] bg-[#F7F4ED] dark:bg-[#000000] text-[#111110] dark:text-[#F5F1E8] focus:outline-none focus:border-[#4169E1] dark:focus:border-[#F5F1E8]"
                 >
                   <option value={15}>15 minutes</option>
                   <option value={60}>1 hour</option>
@@ -1130,7 +1130,7 @@ export function RadarWorkspace({
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     encrypt
-                      ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                      ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                       : 'border-[#D5CFC2] dark:border-[#262624] text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414]'
                   }`}
                 >
@@ -1145,7 +1145,7 @@ export function RadarWorkspace({
                     onClick={() => setBundleAsZip((prev) => !prev)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer disabled:opacity-45 ${
                       bundleAsZip
-                        ? 'bg-[#0B0B0A] text-[#F7F4ED] border-[#0B0B0A] dark:bg-[#F5F1E8] dark:text-[#000000] dark:border-[#F5F1E8]'
+                        ? 'bg-[#4169E1] text-[#F7F4ED] border-[#4169E1] dark:bg-[#4169E1] dark:text-white dark:border-[#7C9BFF]'
                         : 'border-[#D5CFC2] dark:border-[#262624] text-[#111110] dark:text-[#F5F1E8] hover:bg-[#EFEAE0] dark:hover:bg-[#141414]'
                     }`}
                   >
@@ -1182,7 +1182,7 @@ export function RadarWorkspace({
                 bundleAsZip: bundleAsZip && !encrypt && queuedFiles.length > 1,
               })
             }
-            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl text-sm font-semibold transition-all duration-150 bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl text-sm font-semibold transition-all duration-150 bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Send className="w-4 h-4" />
             <span>
@@ -1323,7 +1323,7 @@ export function RadarWorkspace({
                           <button
                             type="button"
                             onClick={() => onResumeTransfer(tr.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white cursor-pointer"
                           >
                             <Play className="w-3.5 h-3.5" />
                             <span>Resume</span>
@@ -1379,7 +1379,7 @@ export function RadarWorkspace({
                             <a
                               href={tr.downloadUrl}
                               download={tr.fileName}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0B0B0A] text-[#F7F4ED] dark:bg-[#F5F1E8] dark:text-[#000000] hover:opacity-90 transition-opacity"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#4169E1] text-[#F7F4ED] dark:bg-[#4169E1] dark:text-white hover:opacity-90 transition-opacity"
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>Download</span>
@@ -1402,7 +1402,7 @@ export function RadarWorkspace({
                     {/* Progress Bar */}
                     <div className="h-1.5 w-full rounded-full bg-[#EFEAE0] dark:bg-[#161615] overflow-hidden">
                       <div
-                        className="h-full bg-[#0B0B0A] dark:bg-[#F5F1E8] transition-all duration-150"
+                        className="h-full bg-[#4169E1] dark:bg-[#4169E1] transition-all duration-150"
                         style={{ width: `${Math.min(100, Math.max(0, tr.progress))}%` }}
                       />
                     </div>

@@ -121,7 +121,7 @@ export function ClipboardBeamView({
             type="submit"
             whileTap={{ scale: 0.985 }}
             disabled={!effectiveTarget || !draft.trim()}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-[#0B0B0A] text-[#F7F4ED] hover:bg-[#232320] dark:bg-[#F5F1E8] dark:text-[#000000] dark:hover:bg-[#E7E0D0] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-[#4169E1] text-[#F7F4ED] hover:bg-[#3156C6] dark:bg-[#4169E1] dark:text-white dark:hover:bg-[#3156C6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
           >
             <Send className="w-4 h-4" />
             <span>Beam to Device</span>
