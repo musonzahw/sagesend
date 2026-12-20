@@ -44,7 +44,7 @@ class _SageSendAppState extends State<SageSendApp> {
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   StreamSubscription<HotspotSystemStatus>? _systemHotspotSub;
   StreamSubscription<List<NearbyCoordinator>>? _discoverySub;
-  ({String ssid, String hostIp, String ownerName})? _hotspotPingNotice;
+  ({String ssid, String? hostIp, String ownerName})? _hotspotPingNotice;
 
   late final String _deviceId;
   late final String _deviceName;
@@ -112,7 +112,7 @@ class _SageSendAppState extends State<SageSendApp> {
       pairCode: _pairCode,
       ssid: '',
       password: '',
-      hostIp: _client.coordinatorHostAddress,
+      hostIp: _hotspotCoordinatorHostAddress ?? '',
     );
     _discoverySub = _discovery.devices.listen(
       _handleNearbyCoordinators,
@@ -130,7 +130,7 @@ class _SageSendAppState extends State<SageSendApp> {
     ).listen((status) {
       if (!mounted) return;
       final resolvedSsid = status.ssid ?? _myHotspot.ssid;
-      final resolvedHost = _client.coordinatorHostAddress;
+      final coordinatorHost = _hotspotCoordinatorHostAddress;
       setState(() {
         _myHotspot = CustomHotspotConfig(
           ownerPeerId: _deviceId,
@@ -141,26 +141,30 @@ class _SageSendAppState extends State<SageSendApp> {
           security: _myHotspot.security,
           hidden: _myHotspot.hidden,
           band: _myHotspot.band,
-          hostIp: resolvedHost,
+          hostIp: coordinatorHost ?? '',
           sendingProfile: _myHotspot.sendingProfile,
           phoneHotspotActive: status.active,
         );
         _hotspotPingNotice = status.active
-            ? (ssid: resolvedSsid, hostIp: resolvedHost, ownerName: _deviceName)
+            ? (ssid: resolvedSsid, hostIp: status.ip, ownerName: _deviceName)
             : null;
       });
       if (_chimeEnabled && status.active) {
         HapticFeedback.mediumImpact();
       }
-      _client.pingHotspot(
-        active: status.active,
-        ssid: resolvedSsid,
-        hostIp: resolvedHost,
-        ownerPeerId: _deviceId,
-        ownerName: _deviceName,
-        interfaceName: status.interfaceName,
-        source: 'system-settings',
-      );
+      if (coordinatorHost != null) {
+        unawaited(
+          _client.pingHotspot(
+            active: status.active,
+            ssid: resolvedSsid,
+            hostIp: coordinatorHost,
+            ownerPeerId: _deviceId,
+            ownerName: _deviceName,
+            interfaceName: status.interfaceName,
+            source: 'system-settings',
+          ),
+        );
+      }
     });
   }
 
@@ -222,7 +226,7 @@ class _SageSendAppState extends State<SageSendApp> {
         setState(() {
           _pairFeedback = (
             text: devices.isEmpty
-                ? 'Waiting for the desktop. Join the phone hotspot from the desktop and keep SageSend open.'
+                ? 'No desktop found yet. Connect the PC to this phone hotspot and keep the SageSend desktop service running.'
                 : 'Found ${devices.first.name}, but its SageSend service did not respond. Check the Wi-Fi and desktop firewall.',
             isError: false,
           );
@@ -285,7 +289,7 @@ class _SageSendAppState extends State<SageSendApp> {
         security: _myHotspot.security,
         hidden: _myHotspot.hidden,
         band: _myHotspot.band,
-        hostIp: _client.coordinatorHostAddress,
+        hostIp: _hotspotCoordinatorHostAddress ?? '',
         sendingProfile: _myHotspot.sendingProfile,
         phoneHotspotActive: _myHotspot.phoneHotspotActive,
       );
@@ -312,6 +316,14 @@ class _SageSendAppState extends State<SageSendApp> {
   }
 
   bool get _requiresRemoteCoordinator => !kIsWeb && Platform.isAndroid;
+
+  String? get _hotspotCoordinatorHostAddress {
+    if (_requiresRemoteCoordinator) {
+      if (!_coordinatorConnected) return null;
+      return _client.nonLoopbackCoordinatorHostAddress;
+    }
+    return _client.coordinatorHostAddress;
+  }
 
   bool _isLoopbackUrl(String value) {
     return TransferEngineClient.isLoopbackUrl(value);
@@ -363,12 +375,43 @@ class _SageSendAppState extends State<SageSendApp> {
       if (type == 'peer:registered') {
         setState(() {
           _coordinatorConnected = true;
+          final coordinatorHost = _hotspotCoordinatorHostAddress;
+          if (coordinatorHost != null) {
+            _myHotspot = CustomHotspotConfig(
+              ownerPeerId: _deviceId,
+              ownerName: _deviceName,
+              pairCode: _pairCode,
+              ssid: _myHotspot.ssid,
+              password: _myHotspot.password,
+              security: _myHotspot.security,
+              hidden: _myHotspot.hidden,
+              band: _myHotspot.band,
+              hostIp: coordinatorHost,
+              sendingProfile: _myHotspot.sendingProfile,
+              phoneHotspotActive: _myHotspot.phoneHotspotActive,
+            );
+          }
           _pairFeedback = (
             text:
                 'Connected to the desktop. Nearby devices will appear in Radar.',
             isError: false,
           );
         });
+        final coordinatorHost = _hotspotCoordinatorHostAddress;
+        if (_requiresRemoteCoordinator &&
+            _myHotspot.phoneHotspotActive &&
+            coordinatorHost != null) {
+          unawaited(
+            _client.pingHotspot(
+              active: true,
+              ssid: _myHotspot.ssid,
+              hostIp: coordinatorHost,
+              ownerPeerId: _deviceId,
+              ownerName: _deviceName,
+              source: 'system-settings',
+            ),
+          );
+        }
         final pendingPairCode = _pendingPairCode;
         if (pendingPairCode != null) {
           _pendingPairCode = null;
@@ -432,7 +475,7 @@ class _SageSendAppState extends State<SageSendApp> {
       } else if (type == 'hotspot:ping' && mounted) {
         final active = msg['active'] as bool? ?? true;
         final ssid = msg['ssid'] as String? ?? 'Phone Hotspot';
-        final hostIp = msg['hostIp'] as String? ?? '192.168.43.1:2001';
+        final hostIp = msg['hostIp'] as String?;
         final ownerName = msg['ownerName'] as String? ?? 'Nearby Device';
         setState(() {
           _hotspotPingNotice = active
@@ -863,7 +906,7 @@ class _SageSendAppState extends State<SageSendApp> {
         security: _myHotspot.security,
         hidden: _myHotspot.hidden,
         band: _myHotspot.band,
-        hostIp: _client.coordinatorHostAddress,
+        hostIp: _hotspotCoordinatorHostAddress ?? '',
         sendingProfile: _myHotspot.sendingProfile,
         phoneHotspotActive: _myHotspot.phoneHotspotActive,
       );
@@ -1063,17 +1106,35 @@ class _SageSendAppState extends State<SageSendApp> {
         localDeviceId: _deviceId,
         localDeviceName: _deviceName,
         localPairCode: _pairCode,
-        coordinatorHostAddress: _client.coordinatorHostAddress,
+        coordinatorHostAddress: _hotspotCoordinatorHostAddress ?? '',
         activeTransport: _transport,
         myHotspot: _myHotspot,
         sharedHotspots: _sharedHotspots,
         isSharingOwn: _sharedHotspots.any((h) => h.ownerPeerId == _deviceId),
+        coordinatorConnected: _coordinatorConnected,
         onSaveAndShare: (config) async {
-          await _client.publishHotspot(config);
+          if (!_coordinatorConnected) {
+            throw StateError(
+              'Not connected to the desktop. Join the desktop to this phone '
+              'hotspot and wait for SageSend to connect before sharing.',
+            );
+          }
+          await _client.publishHotspot(
+            config,
+            allowLoopback: !_requiresRemoteCoordinator,
+          );
           if (!mounted || !sheetCtx.mounted) return;
           setState(() => _myHotspot = config);
         },
-        onStopSharing: () => _client.clearHotspot(_deviceId),
+        onStopSharing: () {
+          if (!_coordinatorConnected) {
+            throw StateError('Connect to the SageSend coordinator first.');
+          }
+          return _client.clearHotspot(
+            _deviceId,
+            allowLoopback: !_requiresRemoteCoordinator,
+          );
+        },
         onConnectToHotspot: (hotspot) async {
           await _connectToHotspot(hotspot);
           setState(() => _transport = hotspot.sendingProfile);

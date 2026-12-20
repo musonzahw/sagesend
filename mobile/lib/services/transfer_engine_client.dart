@@ -23,6 +23,10 @@ class TransferEngineClient {
     return '${uri.host}$port';
   }
 
+  String? get nonLoopbackCoordinatorHostAddress {
+    return isLoopbackUrl(coordinatorBaseUrl) ? null : coordinatorHostAddress;
+  }
+
   void updateCoordinatorUrl(String url) {
     var trimmed = url.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) return;
@@ -174,7 +178,11 @@ class TransferEngineClient {
     }));
   }
 
-  Future<void> publishHotspot(CustomHotspotConfig config) async {
+  Future<void> publishHotspot(
+    CustomHotspotConfig config, {
+    bool allowLoopback = true,
+  }) async {
+    _requireCoordinatorAddress(allowLoopback: allowLoopback);
     final response = await http
         .post(
           Uri.parse('$coordinatorBaseUrl/api/hotspot'),
@@ -190,13 +198,26 @@ class TransferEngineClient {
     }
   }
 
-  Future<void> clearHotspot(String ownerPeerId) async {
+  Future<void> clearHotspot(
+    String ownerPeerId, {
+    bool allowLoopback = true,
+  }) async {
+    _requireCoordinatorAddress(allowLoopback: allowLoopback);
     final response = await http
         .delete(Uri.parse('$coordinatorBaseUrl/api/hotspot/$ownerPeerId'))
         .timeout(const Duration(seconds: 5));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError(
         'Could not remove hotspot profile (HTTP ${response.statusCode}).',
+      );
+    }
+  }
+
+  void _requireCoordinatorAddress({required bool allowLoopback}) {
+    if (!allowLoopback && isLoopbackUrl(coordinatorBaseUrl)) {
+      throw StateError(
+        'The SageSend coordinator is not connected. Join the desktop to your '
+        'phone hotspot and wait for SageSend to connect before sharing a Wi-Fi profile.',
       );
     }
   }

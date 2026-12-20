@@ -15,6 +15,7 @@ class CustomHotspotSheet extends StatefulWidget {
     required this.myHotspot,
     required this.sharedHotspots,
     required this.isSharingOwn,
+    required this.coordinatorConnected,
     required this.onSaveAndShare,
     required this.onStopSharing,
     required this.onConnectToHotspot,
@@ -28,6 +29,7 @@ class CustomHotspotSheet extends StatefulWidget {
   final CustomHotspotConfig myHotspot;
   final List<CustomHotspotConfig> sharedHotspots;
   final bool isSharingOwn;
+  final bool coordinatorConnected;
   final Future<void> Function(CustomHotspotConfig config) onSaveAndShare;
   final Future<void> Function() onStopSharing;
   final Future<void> Function(CustomHotspotConfig hotspot) onConnectToHotspot;
@@ -573,7 +575,9 @@ class _CustomHotspotSheetState extends State<CustomHotspotSheet> {
         const SizedBox(height: 8),
         if (remoteHotspots.isEmpty)
           Text(
-            'No profiles shared yet. Both devices must be connected to the same SageSend server before profiles appear here.',
+            widget.coordinatorConnected
+                ? 'No profiles shared yet. Both devices must be connected to the same SageSend server before profiles appear here.'
+                : 'Desktop coordinator is not connected. Join the desktop to this phone hotspot and keep SageSend open on both devices before sharing. The phone hotspot IP is not the desktop coordinator address.',
             style: theme.textTheme.bodySmall,
           )
         else

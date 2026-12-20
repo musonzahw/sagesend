@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sagesend/models/transfer_models.dart';
 import 'package:sagesend/services/transfer_engine_client.dart';
 
 void main() {
@@ -31,6 +32,33 @@ void main() {
         allowLoopback: false,
       );
       expect(coordinator, isNull);
+    });
+
+    test('does not expose a loopback coordinator as a shareable host', () {
+      expect(
+        TransferEngineClient().nonLoopbackCoordinatorHostAddress,
+        isNull,
+      );
+      expect(
+        TransferEngineClient(
+          coordinatorBaseUrl: 'http://192.168.1.20:3000',
+        ).nonLoopbackCoordinatorHostAddress,
+        '192.168.1.20:3000',
+      );
+    });
+
+    test('refuses hotspot requests to a loopback coordinator when remote', () {
+      final client = TransferEngineClient();
+      const hotspot = CustomHotspotConfig(ssid: 'Phone hotspot', password: '');
+
+      expect(
+        client.publishHotspot(hotspot, allowLoopback: false),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        client.clearHotspot('phone', allowLoopback: false),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 }

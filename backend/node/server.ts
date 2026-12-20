@@ -116,17 +116,66 @@ function removePairedEdge(a: string, b: string) {
   pairedEdges.get(b)?.delete(a);
 }
 
-function getLanAddresses(): string[] {
+interface LanInterfaceAddress {
+  name: string;
+  address: string;
+  netmask: string;
+}
+
+function ipv4ToUint(address: string): number | null {
+  const octets = address.split('.').map(Number);
+  if (
+    octets.length !== 4 ||
+    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
+  ) {
+    return null;
+  }
+  return octets.reduce((value, octet) => value * 256 + octet, 0) >>> 0;
+}
+
+function isSameIpv4Subnet(address: string, remoteAddress: string, netmask: string): boolean {
+  const local = ipv4ToUint(address);
+  const remote = ipv4ToUint(remoteAddress);
+  const mask = ipv4ToUint(netmask);
+  return (
+    local !== null &&
+    remote !== null &&
+    mask !== null &&
+    ((local & mask) >>> 0) === ((remote & mask) >>> 0)
+  );
+}
+
+function getLanInterfaceAddresses(remoteAddress?: string): LanInterfaceAddress[] {
   const nets = os.networkInterfaces();
-  const addresses: string[] = [];
+  const addresses: LanInterfaceAddress[] = [];
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
-        addresses.push(net.address);
+      if ((String(net.family) === 'IPv4' || String(net.family) === '4') && !net.internal) {
+        addresses.push({ name, address: net.address, netmask: net.netmask });
       }
     }
   }
-  return addresses;
+  const sameSubnet = remoteAddress
+    ? addresses.filter(({ address, netmask }) =>
+        isSameIpv4Subnet(address, remoteAddress, netmask)
+      )
+    : [];
+  const virtualInterfaceName =
+    /virtual|vbox|hyper-v|vmware|docker|wsl|vpn|tap|tailscale|zerotier|bluetooth/i;
+  const physical = addresses.filter(
+    ({ name }) => !virtualInterfaceName.test(name)
+  );
+  const ordered = [
+    ...sameSubnet,
+    ...(physical.length
+      ? [...physical, ...addresses.filter(({ name }) => virtualInterfaceName.test(name))]
+      : addresses),
+  ];
+  return [...new Map(ordered.map((entry) => [entry.address, entry])).values()];
+}
+
+function getLanAddresses(remoteAddress?: string): string[] {
+  return getLanInterfaceAddresses(remoteAddress).map(({ address }) => address);
 }
 
 function sanitizeFileName(name: string): string {
@@ -397,7 +446,13 @@ async function startServer() {
 
   // Network info endpoint for real LAN HTTP URLs
   app.get('/api/network-info', (req, res) => {
-    const lanIps = getLanAddresses();
+    const remoteAddress = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+    const lanIps = getLanAddresses(remoteAddress);
+    const localAddress = req.socket.localAddress?.replace(/^::ffff:/, '');
+    if (localAddress && lanIps.includes(localAddress)) {
+      lanIps.splice(lanIps.indexOf(localAddress), 1);
+      lanIps.unshift(localAddress);
+    }
     const proto = req.protocol || 'http';
     const host = req.get('host') || `localhost:${PORT}`;
     res.json({
@@ -906,17 +961,50 @@ async function startServer() {
   discoverySocket.bind(DISCOVERY_PORT, () => {
     discoverySocketBound = true;
     try {
-      discoverySocket.addMembership(DISCOVERY_GROUP);
+      const interfaceAddresses = getLanInterfaceAddresses();
+      let joinedInterfaceCount = 0;
+      for (const { address } of interfaceAddresses) {
+        try {
+          discoverySocket.addMembership(DISCOVERY_GROUP, address);
+          joinedInterfaceCount++;
+        } catch (error) {
+          console.warn(
+            `SageSend discovery could not join ${address}:`,
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      }
+      if (joinedInterfaceCount === 0) {
+        discoverySocket.addMembership(DISCOVERY_GROUP);
+      }
       discoverySocket.setMulticastTTL(1);
       const announce = () => {
-        discoverySocket.send(
-          discoveryAnnouncement,
-          DISCOVERY_PORT,
-          DISCOVERY_GROUP,
-          (error) => {
-            if (error) console.error('SageSend discovery announcement failed:', error.message);
+        const addresses = interfaceAddresses.length
+          ? interfaceAddresses
+          : [{ name: 'default', address: '' }];
+        for (const { address } of addresses) {
+          try {
+            if (address) discoverySocket.setMulticastInterface(address);
+            discoverySocket.send(
+              discoveryAnnouncement,
+              DISCOVERY_PORT,
+              DISCOVERY_GROUP,
+              (error) => {
+                if (error) {
+                  console.error(
+                    `SageSend discovery announcement failed on ${address || 'default'}:`,
+                    error.message
+                  );
+                }
+              }
+            );
+          } catch (error) {
+            console.error(
+              `SageSend discovery could not announce on ${address || 'default'}:`,
+              error instanceof Error ? error.message : String(error)
+            );
           }
-        );
+        }
       };
       announce();
       discoveryTimer = setInterval(announce, 3000);

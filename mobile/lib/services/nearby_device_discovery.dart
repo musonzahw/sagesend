@@ -31,6 +31,7 @@ class NearbyDeviceDiscovery {
   RawDatagramSocket? _socket;
   Timer? _probeTimer;
   Timer? _pruneTimer;
+  List<NetworkInterface> _interfaces = const [];
 
   Stream<List<NearbyCoordinator>> get devices => _devicesController.stream;
 
@@ -46,7 +47,34 @@ class NearbyDeviceDiscovery {
     _socket = socket;
     var configured = false;
     try {
-      socket.joinMulticast(InternetAddress(_multicastAddress));
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      final usableInterfaces = interfaces
+          .where(
+            (interface) => interface.addresses.any(
+              (address) => !address.isLoopback && !address.isLinkLocal,
+            ),
+          )
+          .toList();
+      final joinedInterfaces = <NetworkInterface>[];
+      for (final interface in usableInterfaces) {
+        try {
+          socket.joinMulticast(
+            InternetAddress(_multicastAddress),
+            interface,
+          );
+          joinedInterfaces.add(interface);
+        } on SocketException {
+          continue;
+        }
+      }
+      if (joinedInterfaces.isEmpty) {
+        socket.joinMulticast(InternetAddress(_multicastAddress));
+      } else {
+        _interfaces = joinedInterfaces;
+      }
       socket.multicastHops = 1;
       socket.broadcastEnabled = true;
       socket.listen(
@@ -63,25 +91,62 @@ class NearbyDeviceDiscovery {
       }
     }
 
-    _probeTimer = Timer.periodic(_probeInterval, (_) => _sendProbe());
+    _probeTimer = Timer.periodic(
+      _probeInterval,
+      (_) => unawaited(_sendProbe()),
+    );
     _pruneTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _removeStaleDevices(),
     );
-    _sendProbe();
+    unawaited(_sendProbe());
   }
 
-  void _sendProbe() {
+  Future<void> _sendProbe() async {
     final socket = _socket;
     if (socket == null) return;
     final payload = utf8.encode(
       jsonEncode({'app': 'sagesend', 'type': 'discover', 'version': 1}),
     );
-    socket.send(
-      payload,
-      InternetAddress(_multicastAddress),
-      _discoveryPort,
-    );
+    if (_interfaces.isEmpty) {
+      socket.send(payload, InternetAddress(_multicastAddress), _discoveryPort);
+      return;
+    }
+
+    var sent = 0;
+    for (final interface in _interfaces) {
+      for (final address in interface.addresses) {
+        if (address.type != InternetAddressType.IPv4 ||
+            address.isLoopback ||
+            address.isLinkLocal) {
+          continue;
+        }
+        RawDatagramSocket? sender;
+        try {
+          sender = await RawDatagramSocket.bind(address, 0);
+          sender.multicastHops = 1;
+          sender.broadcastEnabled = true;
+          sender.send(
+            payload,
+            InternetAddress(_multicastAddress),
+            _discoveryPort,
+          );
+          sent++;
+          sender.send(
+            payload,
+            InternetAddress('255.255.255.255'),
+            _discoveryPort,
+          );
+        } on SocketException {
+          continue;
+        } finally {
+          sender?.close();
+        }
+      }
+    }
+    if (sent == 0) {
+      socket.send(payload, InternetAddress(_multicastAddress), _discoveryPort);
+    }
   }
 
   void _handleSocketEvent(RawSocketEvent event) {
@@ -164,6 +229,7 @@ class NearbyDeviceDiscovery {
     _pruneTimer = null;
     _socket?.close();
     _socket = null;
+    _interfaces = const [];
     await _devicesController.close();
   }
 }

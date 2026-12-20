@@ -176,16 +176,16 @@ export function PairDeviceModal({
               <h3 className="text-sm font-semibold text-[#111110] dark:text-[#F5F1E8]">
                 Devices online ({onlinePeers.length})
               </h3>
-              {networkInfo?.lanIps?.[0] && (
+              {networkInfo?.lanIps?.length ? (
                 <span className="truncate font-mono-tabular text-[11px] text-[#6B675E] dark:text-[#9A958B]">
-                  Desktop · {networkInfo.lanIps[0]}
+                  Desktop IPs · {networkInfo.lanIps.join(' · ')}
                 </span>
-              )}
+              ) : null}
             </div>
             {onlinePeers.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[#D5CFC2] px-3.5 py-3 text-xs leading-relaxed text-[#6B675E] dark:border-[#262624] dark:text-[#9A958B]">
                 {coordinatorConnected
-                  ? 'No phone is connected yet. Join the same phone hotspot on both devices, then open SageSend on the phone. If it still does not appear, allow SageSend through the desktop firewall and disable Wi-Fi client/AP isolation.'
+                  ? 'No phone is connected yet. Turn on the phone hotspot, connect this PC to it, and keep SageSend open on the phone. If it still does not appear, allow SageSend through the desktop firewall and disable Wi-Fi client/AP isolation.'
                   : 'The desktop service is reconnecting. Keep SageSend open and check that the phone and computer are on the same hotspot.'}
               </p>
             ) : (

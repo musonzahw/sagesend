@@ -202,7 +202,7 @@ class _PairDeviceSheetState extends State<PairDeviceSheet> {
                           ? 'Connected to the SageSend desktop. Devices on the same hotspot will appear below and in Radar.'
                           : widget.nearbyCoordinators.isNotEmpty
                               ? 'Found ${widget.nearbyCoordinators.first.name}. Connecting automatically…'
-                              : 'Waiting for the desktop. Join the phone hotspot from the desktop; SageSend will connect automatically.',
+                              : 'Turn on this phone’s hotspot in Android Settings, connect the PC to that Wi-Fi, and keep the desktop SageSend service running. The PC should then appear here.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
